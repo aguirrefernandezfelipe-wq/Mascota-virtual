@@ -194,6 +194,20 @@ class MainActivity : Activity() {
         tab.addView(options)
         buildOptions()
 
+        // Bailes
+        tab.addView(label("Bailes (toca para ver)"))
+        val danceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        CharacterConfig.DANCES.forEachIndexed { i, name ->
+            danceRow.addView(chip(name, false) {
+                preview.dance(i)
+                PetService.instance?.danceNow(i)
+            }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = px(8) })
+        }
+        tab.addView(scrollRow(danceRow))
+        tab.addView(hint("También baila sola cuando suena música en tu celular 🎶"))
+
         tab.addView(space(24))
         tab.addView(primaryButton("Guardar y activar") {
             config = config.copy(name = nameField.text.toString().trim().ifEmpty { "Mascota" })
@@ -247,6 +261,7 @@ class MainActivity : Activity() {
             }
         }
 
+        textRow("Estilo", CharacterConfig.ART_STYLES, config.artStyle) { config.copy(artStyle = it) }
         val person = config.isPerson
         colorRow(if (person) "Piel" else "Pelaje",
             if (person) CharacterConfig.SKIN else CharacterConfig.FUR, config.bodyColor) {

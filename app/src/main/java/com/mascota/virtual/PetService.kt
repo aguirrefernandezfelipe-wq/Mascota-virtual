@@ -70,6 +70,11 @@ class PetService : Service() {
                     checkParentMessages()
                 }
             }
+            musicTimer += dt
+            if (musicTimer > 5f) {
+                musicTimer = 0f
+                runCatching { checkMusic() }
+            }
             slowTimer += dt
             if (slowTimer > 600f) {
                 slowTimer = 0f
@@ -152,6 +157,29 @@ class PetService : Service() {
 
         // Conocerte: una pregunta de vez en cuando (máx. 3 al día)
         if (Math.random() < 0.35) askNextQuestion()
+    }
+
+    // ---------- Bailes ----------
+
+    private var musicTimer = 0f
+    private var musicSeen = 0
+
+    /** Si suena música en el celular, la mascota baila. */
+    private fun checkMusic() {
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        musicSeen = if (am.isMusicActive) musicSeen + 1 else 0
+        val p = pet ?: return
+        if (musicSeen >= 2 && !p.isBusy && !Driving.isDriving(this) && cooldown("music", 90_000L)) {
+            p.dance()
+            p.say(listOf("🎶 ¡Esa canción me encanta!", "¡A bailar! 🕺", "¡Qué temazo! 🎵").random(), wake = false)
+        }
+    }
+
+    fun danceNow(type: Int) {
+        handler.post {
+            pet?.dance(type)
+            pet?.say("¡Mira mi baile! 🕺", wake = true)
+        }
     }
 
     // ---------- Modo niño: juegos, alertas al padre y mensajes del padre ----------

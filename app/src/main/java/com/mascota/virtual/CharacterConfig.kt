@@ -14,7 +14,8 @@ data class CharacterConfig(
     val accessory: Int = 0,
     val name: String = "Mascota",
     val size: Int = 22,
-    val eyeColor: Int = 0
+    val eyeColor: Int = 0,
+    val artStyle: Int = 0
 ) {
     val isPerson: Boolean get() = species == PERSONA
     /** Persona y "Mi foto" usan cuerpo humano (ropa + manos color piel). */
@@ -30,7 +31,7 @@ data class CharacterConfig(
             .putInt("species", species).putInt("bodyColor", bodyColor)
             .putInt("hairStyle", hairStyle).putInt("hairColor", hairColor)
             .putInt("outfitColor", outfitColor).putInt("eyes", eyes)
-            .putInt("accessory", accessory).putString("name", name).putInt("size", size).putInt("eyeColor", eyeColor)
+            .putInt("accessory", accessory).putString("name", name).putInt("size", size).putInt("eyeColor", eyeColor).putInt("artStyle", artStyle)
             .apply()
     }
 
@@ -45,6 +46,15 @@ data class CharacterConfig(
         const val FOTO = 5
         const val FOTO_CUERPO = 6
         const val OFICIAL = 7
+
+        const val STYLE_3D = 0
+        const val STYLE_ANIME = 1
+        const val STYLE_CARTOON = 2
+        const val STYLE_KAWAII = 3
+        val ART_STYLES = listOf("Animación 3D", "Anime", "Caricatura clásica", "Kawaii")
+
+        /** Bailes originales. */
+        val DANCES = listOf("Robot 🤖", "Ola 🌊", "Saltos 🦘", "Giro 🌀", "Disco 🕺", "Pasito 👏")
 
         const val SIZE_MIN = 12
         const val SIZE_MAX = 40
@@ -76,7 +86,8 @@ data class CharacterConfig(
                 accessory = p.getInt("accessory", d.accessory),
                 name = p.getString("name", d.name) ?: d.name,
                 size = p.getInt("size", d.size),
-                eyeColor = p.getInt("eyeColor", d.eyeColor)
+                eyeColor = p.getInt("eyeColor", d.eyeColor),
+                artStyle = p.getInt("artStyle", d.artStyle)
             )
         }
     }

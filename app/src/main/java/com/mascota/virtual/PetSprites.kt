@@ -43,7 +43,7 @@ class PetSprites(private val context: Context) {
     }
 
     companion object {
-        private val PREFIXES = listOf("idle", "walk", "happy", "sleep", "drag")
-        private val FALLBACK = mapOf("drag" to "happy", "happy" to "idle", "walk" to "idle", "sleep" to "idle")
+        private val PREFIXES = listOf("idle", "walk", "happy", "sleep", "drag", "dance")
+        private val FALLBACK = mapOf("dance" to "happy", "drag" to "happy", "happy" to "idle", "walk" to "idle", "sleep" to "idle")
     }
 }

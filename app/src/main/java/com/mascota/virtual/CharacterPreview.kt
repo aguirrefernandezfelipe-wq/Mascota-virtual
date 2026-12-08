@@ -22,6 +22,14 @@ class CharacterPreview(context: Context) : View(context) {
         CharacterRenderer.Pose.WALK to 2f
     )
     private var poseIdx = 0
+    private var forcedDance = 0f
+
+    /** Muestra un baile en la vista previa. */
+    fun dance(type: Int) {
+        renderer.danceType = type
+        forcedDance = 5f
+        poseTime = 0f
+    }
     private var time = 0f
     private var poseTime = 0f
     private var facing = 1f
@@ -39,6 +47,11 @@ class CharacterPreview(context: Context) : View(context) {
     private fun step(dt: Float) {
         time += dt
         poseTime += dt
+        if (forcedDance > 0f) {
+            forcedDance -= dt
+            if (forcedDance <= 0f) poseTime = 0f
+            return
+        }
         blink -= dt
         if (blink < -0.15f) blink = 2f + Random.nextFloat() * 3f
         if (poseTime > poses[poseIdx].second) {
@@ -77,7 +90,8 @@ class CharacterPreview(context: Context) : View(context) {
         val s = minOf(width, height).toFloat()
         canvas.save()
         canvas.translate((width - s) / 2f, (height - s) / 2f)
-        renderer.draw(canvas, s, poses[poseIdx].first, time, poseTime, facing, blink < 0f)
+        val pose = if (forcedDance > 0f) CharacterRenderer.Pose.DANCE else poses[poseIdx].first
+        renderer.draw(canvas, s, pose, time, poseTime, facing, blink < 0f)
         canvas.restore()
     }
 }

@@ -29,7 +29,7 @@ class PetView(
     private val sizePx: Int
 ) : View(context) {
 
-    private enum class State { IDLE, WALK, SLEEP, HAPPY, DRAG }
+    private enum class State { IDLE, WALK, SLEEP, HAPPY, DRAG, DANCE }
 
     private var state = State.IDLE
     private var stateTime = 0f
@@ -115,6 +115,7 @@ class PetView(
                 }
             }
             State.HAPPY -> if (stateTime > 1.2f) setState(State.IDLE, 1.5f)
+            State.DANCE -> if (stateTime > stateDuration) setState(State.IDLE, 2f)
             State.SLEEP, State.DRAG -> Unit
         }
 
@@ -371,6 +372,16 @@ class PetView(
     }
 
     /** Entra caminando desde un borde de la pantalla y dice algo. */
+    /** ¡A bailar! type = índice de CharacterConfig.DANCES (-1 = al azar). */
+    fun dance(type: Int = -1, seconds: Float = 7f) {
+        renderer.danceType = if (type in CharacterConfig.DANCES.indices) type
+            else CharacterConfig.DANCES.indices.random()
+        idleSinceTouch = 0f
+        setState(State.DANCE, seconds)
+    }
+
+    val isBusy: Boolean get() = state == State.DANCE || state == State.SLEEP || state == State.DRAG
+
     fun react(message: String, duration: Float = 3.5f) {
         enterFromEdge()
         showBubble(message, duration)
@@ -475,7 +486,11 @@ class PetView(
                 else {
                     performClick()
                     setState(State.HAPPY)
-                    if (Family.isChild(context) && Random.nextFloat() < 0.3f) {
+                    if (Random.nextFloat() < 0.15f) {
+                        dance()
+                        say("¡Mira mi baile! 🕺", wake = false)
+                    }
+                    else if (Family.isChild(context) && Random.nextFloat() < 0.3f) {
                         say("¿Jugamos? 🎮", wake = false)
                         postDelayed({ PetService.instance?.playGame() }, 1500)
                     }
