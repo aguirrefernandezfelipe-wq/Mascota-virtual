@@ -16,6 +16,11 @@
         android:icon="@android:drawable/sym_def_app_icon"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
+        <!-- Descarga el modelo de caras junto con la app (vía Google Play Services) -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="face" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
