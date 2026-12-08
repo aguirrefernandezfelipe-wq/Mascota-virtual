@@ -19,6 +19,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 Reminders.rescheduleAll(context)
                 Routine.scheduleAll(context)
                 Driving.start(context)
+                ParentService.start(context)
                 return
             }
             ACTION_ROUTINE -> {

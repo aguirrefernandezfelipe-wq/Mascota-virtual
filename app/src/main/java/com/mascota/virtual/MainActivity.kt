@@ -51,6 +51,8 @@ class MainActivity : Activity() {
     private lateinit var remTab: LinearLayout
     private lateinit var ownerTab: LinearLayout
     private lateinit var dayTab: LinearLayout
+    private lateinit var famTab: LinearLayout
+    private var famUnlocked = false
     private var owner = OwnerProfile()
     private lateinit var remList: LinearLayout
     private lateinit var tabButtons: List<TextView>
@@ -89,7 +91,7 @@ class MainActivity : Activity() {
             background = rounded(CARD, 24)
             setPadding(px(4), px(4), px(4), px(4))
         }
-        tabButtons = listOf("Mascota", "Sobre ti", "Tu día", "Avisos").mapIndexed { i, label ->
+        tabButtons = listOf("Mascota", "Sobre ti", "Tu día", "Avisos", "Familia").mapIndexed { i, label ->
             text(label, 15f, TEXT, bold = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, px(10), 0, px(10))
@@ -104,12 +106,15 @@ class MainActivity : Activity() {
         ownerTab = buildOwnerTab()
         dayTab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         remTab = buildRemindersTab()
+        famTab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(petTab)
         root.addView(ownerTab)
         root.addView(dayTab)
         root.addView(remTab)
+        root.addView(famTab)
+        ParentService.start(this)
         Routine.scheduleAll(this)
-        showTab(0)
+        showTab(intent?.getIntExtra("tab", 0) ?: 0)
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(BG)
@@ -123,13 +128,15 @@ class MainActivity : Activity() {
         ownerTab.visibility = if (i == 1) View.VISIBLE else View.GONE
         dayTab.visibility = if (i == 2) View.VISIBLE else View.GONE
         remTab.visibility = if (i == 3) View.VISIBLE else View.GONE
+        famTab.visibility = if (i == 4) View.VISIBLE else View.GONE
         tabButtons.forEachIndexed { idx, tv ->
             tv.background = if (idx == i) gradient(20) else null
             tv.setTextColor(if (idx == i) TEXT else SUB)
-            tv.textSize = 13f
+            tv.textSize = 12f
         }
         if (i == 2) renderDay(fetch = true)
         if (i == 3) renderReminders()
+        if (i == 4) openFamily()
     }
 
     // =====================================================================
@@ -581,6 +588,237 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Sin ese permiso no puedo saber cuándo manejas", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    // =====================================================================
+    // Pestaña: Familia (control parental amigable)
+    // =====================================================================
+
+    /** En el celular del niño, la configuración se protege con el PIN del padre. */
+    private fun openFamily() {
+        val pin = Family.pin(this)
+        if (Family.mode(this) == Family.NINO && pin.isNotEmpty() && !famUnlocked) {
+            famTab.removeAllViews()
+            famTab.addView(card().apply {
+                gravity = Gravity.CENTER
+                addView(text("🔒", 34f, TEXT).apply { gravity = Gravity.CENTER })
+                addView(text("Solo para papá o mamá", 16f, TEXT, bold = true).apply { gravity = Gravity.CENTER })
+                addView(space(10))
+                val pinIn = input("PIN").apply {
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                    gravity = Gravity.CENTER
+                }
+                addView(pinIn)
+                addView(space(10))
+                addView(primaryButton("Entrar") {
+                    if (pinIn.text.toString() == pin) {
+                        famUnlocked = true
+                        renderFamily()
+                    } else {
+                        Toast.makeText(this@MainActivity, "PIN incorrecto", Toast.LENGTH_SHORT).show()
+                    }
+                })
+            })
+            return
+        }
+        renderFamily()
+    }
+
+    private fun renderFamily() {
+        famTab.removeAllViews()
+        famTab.addView(text("Familia", 22f, TEXT, bold = true))
+        famTab.addView(hint("La mascota acompaña al niño, juega con él y te avisa si abre algo no apto. No bloquea nada: te mantiene informado."))
+        famTab.addView(label("¿De quién es este celular?"))
+        famTab.addView(segmented(listOf("Solo mío", "De mi hijo/a", "Soy papá/mamá"), Family.mode(this)) {
+            Family.setMode(this, it)
+            if (it != Family.PADRE) ParentService.stop(this)
+            famUnlocked = true
+            renderFamily()
+        })
+        famTab.addView(space(14))
+        when (Family.mode(this)) {
+            Family.NINO -> renderChildSetup()
+            Family.PADRE -> renderParent()
+            else -> famTab.addView(card().apply {
+                addView(text("Este celular lo usas tú. Elige otra opción para vincular el celular de un hijo/a con el tuyo.", 14f, TEXT))
+            })
+        }
+    }
+
+    private fun renderChildSetup() {
+        // 1. Datos del niño y PIN
+        val setup = card()
+        setup.addView(text("1 · DATOS", 12f, SUB, bold = true))
+        val nameIn = input("Nombre del niño/a").apply { setText(Family.childName(this@MainActivity)) }
+        setup.addView(space(8))
+        setup.addView(nameIn)
+        setup.addView(space(8))
+        val pinIn = input("PIN de 4 dígitos (para proteger esta pestaña)").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setText(Family.pin(this@MainActivity))
+        }
+        setup.addView(pinIn)
+        setup.addView(space(10))
+        setup.addView(ghostButton("Guardar datos") {
+            val pin = pinIn.text.toString()
+            if (pin.length < 4) {
+                Toast.makeText(this, "El PIN debe tener al menos 4 dígitos", Toast.LENGTH_SHORT).show()
+                return@ghostButton
+            }
+            Family.setChildName(this, nameIn.text.toString())
+            Family.setPin(this, pin)
+            if (Family.code(this).isEmpty()) Family.setCode(this, Family.newCode())
+            Toast.makeText(this, "Guardado 🐾", Toast.LENGTH_SHORT).show()
+            renderFamily()
+        })
+        famTab.addView(setup)
+        famTab.addView(space(12))
+
+        // 2. Código de vinculación
+        val code = Family.code(this)
+        if (code.isNotEmpty()) {
+            val link = card()
+            link.addView(text("2 · CÓDIGO PARA EL CELULAR DEL PAPÁ/MAMÁ", 12f, SUB, bold = true))
+            link.addView(space(8))
+            link.addView(text(Family.pretty(code), 30f, TEXT, bold = true).apply {
+                gravity = Gravity.CENTER
+                letterSpacing = 0.08f
+                setTextIsSelectable(true)
+            })
+            link.addView(hint("En el celular del papá o mamá: instala esta app → Familia → \"Soy papá/mamá\" → escribe este código. No lo compartas con nadie más."))
+            link.addView(space(10))
+            link.addView(ghostButton("Enviar alerta de prueba") {
+                Family.alertParent(this, "✅ Prueba", "¡La vinculación funciona! 🐾", listOf("white_check_mark"))
+                Toast.makeText(this, "Enviada. Debería llegar al otro celular.", Toast.LENGTH_SHORT).show()
+            })
+            famTab.addView(link)
+            famTab.addView(space(12))
+
+            // 3. Apps no aptas
+            val apps = card()
+            apps.addView(text("3 · APPS NO APTAS", 12f, SUB, bold = true))
+            apps.addView(hint("Si las abre, la mascota lo invita a jugar y te llega una alerta."))
+            apps.addView(space(8))
+            val blocked = Family.blocked(this).toMutableSet()
+            installedApps().forEach { (pkg, appLabel) ->
+                apps.addView(android.widget.CheckBox(this).apply {
+                    text = appLabel
+                    setTextColor(TEXT)
+                    buttonTintList = ColorStateList.valueOf(A2)
+                    isChecked = pkg in blocked
+                    setOnCheckedChangeListener { _, on ->
+                        if (on) blocked += pkg else blocked -= pkg
+                        Family.setBlocked(this@MainActivity, blocked.toSet())
+                    }
+                })
+            }
+            famTab.addView(apps)
+            famTab.addView(space(12))
+            famTab.addView(hint("Recuerda activar la mascota y el \"Acceso al uso\" en este celular. Si la apagan, te llega un aviso."))
+        }
+    }
+
+    private fun installedApps(): List<Pair<String, String>> {
+        val pm = packageManager
+        return pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+        ).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .filter { it.first != packageName }
+            .distinctBy { it.first }
+            .sortedWith(compareByDescending<Pair<String, String>> { it.first in Family.blocked(this) }.thenBy { it.second.lowercase() })
+    }
+
+    private fun renderParent() {
+        val code = Family.code(this)
+        if (code.isEmpty()) {
+            val link = card()
+            link.addView(text("VINCULAR CON EL CELULAR DE TU HIJO/A", 12f, SUB, bold = true))
+            link.addView(hint("En el celular del niño: Familia → \"De mi hijo/a\" → copia el código."))
+            link.addView(space(8))
+            val nameIn = input("Nombre de tu hijo/a")
+            link.addView(nameIn)
+            link.addView(space(8))
+            val codeIn = input("Código (ej: ABCD-EFGH-JKMN)")
+            link.addView(codeIn)
+            link.addView(space(10))
+            link.addView(primaryButton("Vincular") {
+                val c = Family.normalize(codeIn.text.toString())
+                if (c.length != 12) {
+                    Toast.makeText(this, "El código tiene 12 letras/números", Toast.LENGTH_SHORT).show()
+                    return@primaryButton
+                }
+                Family.setCode(this, c)
+                Family.setChildName(this, nameIn.text.toString())
+                ParentService.start(this)
+                Toast.makeText(this, "¡Vinculado! Te llegarán las alertas 🐾", Toast.LENGTH_LONG).show()
+                renderFamily()
+            })
+            famTab.addView(link)
+            return
+        }
+
+        val kid = Family.childName(this).ifEmpty { "tu hijo/a" }
+        val status = card()
+        status.addView(text("👨‍👧 Vinculado con $kid", 16f, TEXT, bold = true))
+        status.addView(text("Código ${Family.pretty(code)}", 13f, SUB))
+        famTab.addView(status)
+        famTab.addView(space(12))
+
+        // Mensaje a través de la mascota
+        val msg = card()
+        msg.addView(text("💌 MENSAJE POR LA MASCOTA", 12f, SUB, bold = true))
+        msg.addView(hint("La mascota de $kid lo dirá en su pantalla (llega en menos de 1 minuto)."))
+        msg.addView(space(8))
+        val msgIn = input("Ej: ¡A comer! 🍝")
+        msg.addView(msgIn)
+        msg.addView(space(8))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("¡A comer! 🍝", "A hacer las tareas 📚", "Te quiero 💚").forEach { q ->
+            row.addView(chip(q, false) { msgIn.setText(q) }, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = px(8) })
+        }
+        msg.addView(scrollRow(row))
+        msg.addView(space(10))
+        msg.addView(primaryButton("Enviar") {
+            val text = msgIn.text.toString().trim()
+            if (text.isEmpty()) return@primaryButton
+            val from = owner.callName().ifEmpty { "Papá/Mamá" }
+            Thread {
+                val ok = Family.publish(Family.messagesTopic(code), "De $from", text)
+                runOnUiThread {
+                    Toast.makeText(this, if (ok) "Enviado 💌" else "No se pudo enviar. Revisa tu internet.", Toast.LENGTH_SHORT).show()
+                    if (ok) msgIn.setText("")
+                }
+            }.start()
+        })
+        famTab.addView(msg)
+        famTab.addView(space(12))
+
+        // Historial de alertas
+        val hist = card()
+        hist.addView(text("🔔 ALERTAS RECIBIDAS", 12f, SUB, bold = true))
+        hist.addView(space(6))
+        val list = Family.history(this)
+        if (list.isEmpty()) {
+            hist.addView(text("Sin alertas por ahora 👍", 14f, TEXT))
+        } else {
+            val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault())
+            list.take(30).forEach { m ->
+                hist.addView(text(m.title, 14f, TEXT, bold = true).apply { setPadding(0, px(8), 0, 0) })
+                hist.addView(text(m.message, 13f, TEXT))
+                hist.addView(text(fmt.format(java.util.Date(m.time * 1000)), 11f, SUB))
+            }
+            hist.addView(space(10))
+            hist.addView(ghostButton("Borrar historial") { Family.clearHistory(this); renderFamily() })
+        }
+        famTab.addView(hist)
+        famTab.addView(space(12))
+        famTab.addView(ghostButton("Desvincular") {
+            Family.unlink(this)
+            ParentService.stop(this)
+            renderFamily()
+        })
     }
 
     // =====================================================================

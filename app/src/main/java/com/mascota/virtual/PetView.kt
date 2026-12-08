@@ -475,7 +475,11 @@ class PetView(
                 else {
                     performClick()
                     setState(State.HAPPY)
-                    if (Random.nextFloat() < 0.12f && PetService.instance?.askNextQuestion() == true) Unit
+                    if (Family.isChild(context) && Random.nextFloat() < 0.3f) {
+                        say("¿Jugamos? 🎮", wake = false)
+                        postDelayed({ PetService.instance?.playGame() }, 1500)
+                    }
+                    else if (Random.nextFloat() < 0.12f && PetService.instance?.askNextQuestion() == true) Unit
                     else if (Random.nextFloat() < 0.35f) say(LifeLines.tap(), wake = false)
                 }
             }

@@ -62,6 +62,15 @@
             </intent-filter>
         </receiver>
 
+        <service
+            android:name=".ParentService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Recibe en tiempo real las alertas del celular del hijo/a" />
+        </service>
+
         <receiver
             android:name=".DrivingReceiver"
             android:exported="false" />

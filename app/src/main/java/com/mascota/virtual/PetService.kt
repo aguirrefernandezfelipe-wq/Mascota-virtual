@@ -63,6 +63,13 @@ class PetService : Service() {
             val dt = ((now - lastFrame).coerceIn(1, 100)) / 1000f
             lastFrame = now
             pet?.tick(dt)
+            if (Family.isChild(this@PetService)) {
+                familyTimer += dt
+                if (familyTimer > 60f) {
+                    familyTimer = 0f
+                    checkParentMessages()
+                }
+            }
             slowTimer += dt
             if (slowTimer > 600f) {
                 slowTimer = 0f
@@ -147,6 +154,39 @@ class PetService : Service() {
         if (Math.random() < 0.35) askNextQuestion()
     }
 
+    // ---------- Modo niño: juegos, alertas al padre y mensajes del padre ----------
+
+    /** Juego de 3 rondas con estrellas. */
+    fun playGame(round: Int = 1) {
+        val p = pet ?: return
+        val r = KidGames.random()
+        p.ask("🎮 ${r.question}", r.options) { idx ->
+            if (idx == r.correct) {
+                val stars = KidGames.addStar(this)
+                p.say("¡Correcto! ⭐ Llevas $stars estrellas", duration = 3f)
+            } else {
+                p.say("¡Casi! Era ${r.options[r.correct]} 😉", duration = 3f)
+            }
+            if (round < 3) handler.postDelayed({ playGame(round + 1) }, 3500)
+            else handler.postDelayed({ p.say("¡Qué bien jugamos! 🏆", duration = 4f) }, 3500)
+        }
+    }
+
+    private var familyTimer = 0f
+
+    /** Revisa si el padre mandó un mensaje para que la mascota lo diga. */
+    private fun checkParentMessages() {
+        val code = Family.code(this)
+        Thread {
+            val since = Family.lastMsgId(this).ifEmpty { "2m" }
+            val msgs = Family.poll(Family.messagesTopic(code), since)
+            msgs.lastOrNull()?.let { Family.setLastMsgId(this, it.id) }
+            msgs.forEach { m ->
+                handler.post { pet?.react("💌 ${m.title.ifEmpty { "Mensaje" }}: ${m.message}", duration = 10f) }
+            }
+        }.start()
+    }
+
     /** Hace la siguiente pregunta para conocerte. Devuelve true si preguntó algo. */
     fun askNextQuestion(force: Boolean = false): Boolean {
         val p = pet ?: return false
@@ -176,7 +216,17 @@ class PetService : Service() {
                     p.react(LifeLines.wake(), duration = 6f)
                     weatherSay(morning = true, delayMs = 7000)
                 }
-                Routine.EVENING -> weatherSay(morning = false, delayMs = 0)
+                Routine.EVENING -> {
+                    weatherSay(morning = false, delayMs = 0)
+                    if (Family.isChild(this)) {
+                        val apps = ScreenTime.today(this)
+                        val top = apps.take(3).joinToString(", ") { "${it.label} (${ScreenTime.fmt(it.ms)})" }
+                        val kid = Family.childName(this).ifEmpty { "Tu hijo/a" }
+                        Family.alertParent(this, "📊 Resumen de hoy de $kid",
+                            "En pantalla: ${ScreenTime.fmt(apps.sumOf { it.ms })}. Más usadas: ${top.ifEmpty { "—" }}. ⭐ ${KidGames.stars(this)} estrellas en juegos.",
+                            listOf("bar_chart"))
+                    }
+                }
                 Routine.SLEEP -> { p.react(LifeLines.bedtime(), duration = 6f); p.goToSleepSoon() }
                 Routine.LUNCH -> p.react(LifeLines.lunch(), duration = 6f)
                 Routine.DINNER -> p.react(LifeLines.dinner(), duration = 6f)
@@ -254,6 +304,18 @@ class PetService : Service() {
     }
 
     private fun onAppOpened(pkg: String) {
+        // Modo niño: app no apta -> la mascota invita a jugar y avisa al padre (sin bloquear)
+        if (Family.isChild(this) && pkg in Family.blocked(this)) {
+            if (cooldown("blocked_$pkg", 10 * 60_000L)) {
+                val label = ScreenTime.label(this, pkg)
+                val kid = Family.childName(this).ifEmpty { "Tu hijo/a" }
+                val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                Family.alertParent(this, "🚨 $kid abrió $label", "A las $time abrió $label, que marcaste como no apta.")
+                pet?.ask("¡Uy! $label no es para tu edad 🙈 ¿Jugamos a algo mejor?",
+                    listOf("¡Juguemos! 🎮", "Ahora no")) { if (it == 0) playGame() else pet?.say("Ok... aquí estaré 🐾") }
+            }
+            return
+        }
         // Manejando + app que distrae -> recordatorio de seguridad
         if (Driving.isDriving(this)) {
             if (pkg in Driving.DISTRACTIONS && cooldown("drive", 5 * 60_000L)) {
@@ -299,6 +361,10 @@ class PetService : Service() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        if (Family.isChild(this)) {
+            val kid = Family.childName(this).ifEmpty { "Tu hijo/a" }
+            Family.alertParent(this, "⚠️ Mascota desactivada", "La mascota de $kid se desactivó en su celular.")
+        }
         handler.removeCallbacks(loop)
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(lifeEvents) }
