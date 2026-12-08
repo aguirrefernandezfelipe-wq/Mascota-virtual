@@ -70,6 +70,18 @@ class PetService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
+    /** Llamado cuando suena un recordatorio: la mascota entra y lo dice. */
+    fun remind(r: Reminder) {
+        handler.post {
+            pet?.react((if (r.alarm) "⏰ " else "🔔 ") + r.text, duration = 9f)
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopSelf()
@@ -148,7 +160,7 @@ class PetService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.star_on)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("${CharacterConfig.load(this).name} está paseando")
             .setContentText("Toca para abrir la app")
             .setContentIntent(openIntent)
@@ -158,6 +170,7 @@ class PetService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         handler.removeCallbacks(loop)
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(lifeEvents) }
@@ -167,6 +180,8 @@ class PetService : Service() {
     }
 
     companion object {
+        @Volatile
+        var instance: PetService? = null
         const val CHANNEL = "pet"
         const val ACTION_STOP = "com.mascota.virtual.STOP"
     }

@@ -41,12 +41,13 @@ data class CharacterConfig(
         const val CONEJO = 3
         const val OSO = 4
         const val FOTO = 5
-        const val OFICIAL = 6
+        const val FOTO_CUERPO = 6
+        const val OFICIAL = 7
 
         const val SIZE_MIN = 12
         const val SIZE_MAX = 40
 
-        val SPECIES = listOf("Persona", "Perro", "Gato", "Conejo", "Oso", "Mi foto", "Oficial 3D")
+        val SPECIES = listOf("Persona", "Perro", "Gato", "Conejo", "Oso", "Mi cara", "Mi cuerpo", "Oficial 3D")
         val HAIR_STYLES = listOf("Corto", "Largo", "Puntas", "Moño", "Calvo")
         val EYES = listOf("Normales", "Grandes", "Felices", "Serios")
         val ACCESSORIES = listOf("Nada", "Lentes", "Lentes de sol", "Jockey", "Gorro", "Corona")

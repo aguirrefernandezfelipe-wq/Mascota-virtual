@@ -54,6 +54,7 @@ class PetView(
     private val config = CharacterConfig.load(context)
     private val renderer = CharacterRenderer(config).apply {
         if (config.species == CharacterConfig.FOTO) face = FacePhoto.load(context)
+        if (config.species == CharacterConfig.FOTO_CUERPO) body = BodyPhoto.load(context)
     }
     private var chatterCool = 20f
     private val useSprites = config.species == CharacterConfig.OFICIAL && sprites.available
@@ -149,7 +150,7 @@ class PetView(
     private var bubbleTime = 0f
 
     /** Entra caminando desde un borde de la pantalla y dice algo. */
-    fun react(message: String) {
+    fun react(message: String, duration: Float = 3.5f) {
         val dm = resources.displayMetrics
         val maxX = (dm.widthPixels - sizePx).toFloat()
         val fromLeft = Random.nextBoolean()
@@ -160,19 +161,19 @@ class PetView(
         facing = if (fromLeft) 1f else -1f
         idleSinceTouch = 0f
         setState(State.WALK)
-        showBubble(message)
+        showBubble(message, duration)
     }
 
     /** Dice algo en un globo sin moverse. */
-    fun say(message: String, wake: Boolean = true) {
+    fun say(message: String, wake: Boolean = true, duration: Float = 3.5f) {
         if (wake && state == State.SLEEP) {
             idleSinceTouch = 0f
             setState(State.IDLE, 2f)
         }
-        showBubble(message)
+        showBubble(message, duration)
     }
 
-    private fun showBubble(text: String) {
+    private fun showBubble(text: String, duration: Float = 3.5f) {
         val d = resources.displayMetrics.density
         val tv = bubble ?: TextView(context).apply {
             textSize = 14f
@@ -200,7 +201,7 @@ class PetView(
             bubbleLp = blp
         }
         tv.text = text
-        bubbleTime = 3.5f
+        bubbleTime = duration
         updateBubble()
     }
 

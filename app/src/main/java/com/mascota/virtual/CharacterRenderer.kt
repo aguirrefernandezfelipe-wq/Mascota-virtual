@@ -30,6 +30,13 @@ class CharacterRenderer(var config: CharacterConfig) {
             faceShader = value?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
         }
     private var faceShader: BitmapShader? = null
+
+    /** Foto de cuerpo completo ya recortada (modo "Mi cuerpo"). */
+    var body: Bitmap? = null
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val sleepTint = android.graphics.PorterDuffColorFilter(
+        Color.argb(80, 20, 30, 60), android.graphics.PorterDuff.Mode.SRC_ATOP
+    )
     private val faceMatrix = Matrix()
 
     fun draw(
@@ -37,6 +44,10 @@ class CharacterRenderer(var config: CharacterConfig) {
         facing: Float, blinking: Boolean
     ) {
         val cfg = config
+        if (cfg.species == CharacterConfig.FOTO_CUERPO) {
+            drawBodyPhoto(c, s, pose, time, poseTime)
+            return
+        }
         val person = cfg.humanBody
         val body = cfg.bodyColorValue()
         val bodyDark = shade(body, 0.78f)
@@ -252,6 +263,57 @@ class CharacterRenderer(var config: CharacterConfig) {
             c.drawCircle(hx + rr * 0.7f, hh, rr, p)
             tri(c, hx - rr * 1.6f, hh + rr * 0.3f, hx, hh + rr * 2f, hx + rr * 1.6f, hh + rr * 0.3f)
         }
+    }
+
+    private fun drawBodyPhoto(c: Canvas, s: Float, pose: Pose, time: Float, poseTime: Float) {
+        val bob = when (pose) {
+            Pose.WALK -> abs(sin(time * 12f)) * s * 0.035f
+            Pose.HAPPY -> abs(sin(poseTime * 9f)) * s * 0.12f
+            Pose.DRAG -> sin(time * 20f) * s * 0.02f
+            else -> 0f
+        }
+        // Sombra
+        fill(Color.argb(50, 0, 0, 0))
+        r.set(s * 0.3f, s * 0.92f, s * 0.7f, s * 0.98f)
+        c.drawOval(r, p)
+
+        val bmp = body
+        val bottom = s * 0.95f
+        c.save()
+        c.translate(0f, -bob)
+        val tilt = when (pose) {
+            Pose.WALK -> sin(time * 12f) * 4f
+            Pose.HAPPY -> sin(poseTime * 14f) * 8f
+            Pose.DRAG -> sin(time * 20f) * 10f
+            Pose.SLEEP -> 8f
+            Pose.IDLE -> sin(time * 2f) * 1.5f
+        }
+        c.rotate(tilt, s / 2f, bottom)
+        // Estirar y aplastar, como un muñeco de goma
+        val sy = when (pose) {
+            Pose.HAPPY -> 1f + sin(poseTime * 18f) * 0.05f
+            Pose.WALK -> 1f + abs(sin(time * 12f)) * 0.03f
+            Pose.IDLE -> 1f + sin(time * 3f) * 0.012f
+            else -> 1f
+        }
+        c.scale(2f - sy, sy, s / 2f, bottom)
+
+        if (bmp != null) {
+            val scale = minOf((s * 0.9f) / bmp.width, (s * 0.9f) / bmp.height)
+            val w = bmp.width * scale
+            val h = bmp.height * scale
+            r.set(s / 2f - w / 2f, bottom - h, s / 2f + w / 2f, bottom)
+            bitmapPaint.colorFilter = if (pose == Pose.SLEEP) sleepTint else null
+            c.drawBitmap(bmp, null, r, bitmapPaint)
+        } else {
+            // Silueta de ejemplo mientras no hay foto
+            fill(Color.parseColor("#3A3F5C"))
+            c.drawCircle(s / 2f, s * 0.3f, s * 0.12f, p)
+            r.set(s * 0.36f, s * 0.44f, s * 0.64f, bottom)
+            c.drawRoundRect(r, s * 0.1f, s * 0.1f, p)
+        }
+        c.restore()
+        drawExtras(c, s, pose, time, poseTime)
     }
 
     private fun drawPhotoHead(

@@ -46,4 +46,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // Detección de caras en el celular (gratis; el modelo lo entrega Google Play Services)
     implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
+    // Quitar el fondo de fotos de cuerpo completo (gratis, en el celular)
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 }
