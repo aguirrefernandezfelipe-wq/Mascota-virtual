@@ -36,8 +36,12 @@ class PetService : Service() {
     private val lifeEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_USER_PRESENT ->
-                    if (cooldown("unlock", 10 * 60_000L)) pet?.react(LifeLines.greeting())
+                Intent.ACTION_USER_PRESENT -> {
+                    val habit = Knowledge.recordUnlock(this@PetService, LifeLines.owner.comma())
+                    if (Driving.isDriving(this@PetService)) return
+                    if (habit != null) pet?.react(habit)
+                    else if (cooldown("unlock", 10 * 60_000L)) pet?.react(LifeLines.greeting())
+                }
                 Intent.ACTION_POWER_CONNECTED ->
                     if (cooldown("power", 60_000L)) pet?.say(LifeLines.charging())
                 Intent.ACTION_BATTERY_LOW ->
@@ -59,6 +63,11 @@ class PetService : Service() {
             val dt = ((now - lastFrame).coerceIn(1, 100)) / 1000f
             lastFrame = now
             pet?.tick(dt)
+            slowTimer += dt
+            if (slowTimer > 600f) {
+                slowTimer = 0f
+                runCatching { slowTick() }
+            }
             pollTimer += dt
             if (pollTimer > 1.5f) {
                 pollTimer = 0f
@@ -74,6 +83,7 @@ class PetService : Service() {
         super.onCreate()
         instance = this
         LifeLines.owner = OwnerProfile.load(this)
+        Driving.start(this)
     }
 
     /** Vuelve a leer el perfil del dueño (cuando lo editas). */
@@ -81,12 +91,77 @@ class PetService : Service() {
         LifeLines.owner = OwnerProfile.load(this)
     }
 
+    private fun weatherSay(morning: Boolean, delayMs: Long) {
+        Thread {
+            val f = Weather.fetch(this) ?: return@Thread
+            val n = LifeLines.owner.comma()
+            val line = if (morning) Weather.morningLine(f, n) else Weather.eveningLine(f, n)
+            if (line != null) handler.postDelayed({ pet?.react(line, duration = 9f) }, delayMs)
+        }.start()
+    }
+
+    // ---------- Cada 10 minutos: pantalla, preguntas, aprendizaje ----------
+
+    private var slowTimer = 540f   // primera revisión al minuto
+
+    private fun slowTick() {
+        val p = pet ?: return
+        val n = LifeLines.owner.comma()
+
+        // Lo aprendido -> frases
+        val learned = Knowledge.personalLines(this, n).toMutableList()
+        ScreenTime.today(this).firstOrNull()?.let { top ->
+            if (top.ms > 30 * 60_000) learned += "Veo que te gusta mucho ${top.label} 😄"
+        }
+        LifeLines.learned = learned
+
+        if (Driving.isDriving(this) || LifeLines.isNight()) return
+
+        // Tiempo en pantalla: aviso desde las 3 h, una vez por hora
+        val hours = (ScreenTime.totalToday(this) / 3_600_000L).toInt()
+        val prefs = getSharedPreferences("pantalla", MODE_PRIVATE)
+        val day = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+        val lastAlert = if (prefs.getInt("day", -1) == day) prefs.getInt("hour", 0) else 0
+        if (hours >= 3 && hours > lastAlert) {
+            prefs.edit().putInt("day", day).putInt("hour", hours).apply()
+            p.ask("Llevas $hours horas en pantalla hoy$n 😵 ¿Descansamos un rato?",
+                listOf("Sí, descanso 🙌", "Después")) {
+                p.say(if (it == 0) "¡Bien! Estira las piernas 🧘" else "Ok, pero no te olvides 😉")
+            }
+            return
+        }
+
+        // Ánimo del día (una vez, entre 10 y 20 h)
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        if (h in 10..20 && !Knowledge.moodAskedToday(this) && Math.random() < 0.3) {
+            Knowledge.markMood(this)
+            val q = Knowledge.MOOD
+            p.ask(q.text, q.options) { p.say(Knowledge.reply(q.key, it, n), duration = 5f) }
+            return
+        }
+
+        // Conocerte: una pregunta de vez en cuando (máx. 2 al día)
+        if (Math.random() < 0.25) {
+            Knowledge.nextQuestion(this)?.let { q ->
+                Knowledge.markAsked(this)
+                p.ask(q.text, q.options) { idx ->
+                    Knowledge.save(this, q.key, idx)
+                    p.say(Knowledge.reply(q.key, idx, n), duration = 5f)
+                }
+            }
+        }
+    }
+
     /** Eventos de la rutina diaria. */
     fun routine(kind: Int) {
         handler.post {
             val p = pet ?: return@post
             when (kind) {
-                Routine.WAKE -> p.react(LifeLines.wake(), duration = 6f)
+                Routine.WAKE -> {
+                    p.react(LifeLines.wake(), duration = 6f)
+                    weatherSay(morning = true, delayMs = 7000)
+                }
+                Routine.EVENING -> weatherSay(morning = false, delayMs = 0)
                 Routine.SLEEP -> { p.react(LifeLines.bedtime(), duration = 6f); p.goToSleepSoon() }
                 Routine.LUNCH -> p.react(LifeLines.lunch(), duration = 6f)
                 Routine.DINNER -> p.react(LifeLines.dinner(), duration = 6f)
@@ -164,6 +239,19 @@ class PetService : Service() {
     }
 
     private fun onAppOpened(pkg: String) {
+        // Manejando + app que distrae -> recordatorio de seguridad
+        if (Driving.isDriving(this)) {
+            if (pkg in Driving.DISTRACTIONS && cooldown("drive", 5 * 60_000L)) {
+                pet?.ask("🚗 Recuerda no usar el celular mientras manejas${LifeLines.owner.comma()}",
+                    listOf("Ok 👍", "Voy de copiloto")) {
+                    if (it == 1) {
+                        Driving.setCopilot(this)
+                        pet?.say("¡Entendido! Buen viaje 🙌")
+                    }
+                }
+            }
+            return
+        }
         val now = SystemClock.uptimeMillis()
         // Máximo una reacción por app cada 60 s, para que no sea molesto
         if (now - (lastReaction[pkg] ?: 0L) < 60_000) return

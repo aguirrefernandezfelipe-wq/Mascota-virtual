@@ -48,4 +48,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
     // Quitar el fondo de fotos de cuerpo completo (gratis, en el celular)
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    // Detectar cuando vas en vehículo (gratis, en el celular)
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }

@@ -87,7 +87,7 @@ class PetView(
                             chatterCool = 600f
                         }
                     }
-                    chatterCool <= 0f && Random.nextFloat() < 0.05f -> {
+                    chatterCool <= 0f && Random.nextFloat() < 0.05f && !Driving.isDriving(context) -> {
                         say(LifeLines.chatter())
                         chatterCool = 120f
                         setState(State.IDLE, 2.5f)
@@ -171,7 +171,11 @@ class PetView(
     private var askLp: WindowManager.LayoutParams? = null
     private var askTime = 0f
 
-    fun ask(question: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) {
+    fun ask(question: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) =
+        ask(question, listOf(yes, no)) { if (it == 0) onYes() else onNo() }
+
+    /** Pregunta con botones; la primera opción va destacada. */
+    fun ask(question: String, options: List<String>, onPick: (Int) -> Unit) {
         dismissAsk()
         enterFromEdge()
         val d = resources.displayMetrics.density
@@ -189,7 +193,7 @@ class PetView(
             text = question
             textSize = 15f
             setTextColor(Color.parseColor("#22313F"))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.6f).toInt()
+            maxWidth = (resources.displayMetrics.widthPixels * 0.7f).toInt()
         })
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -199,7 +203,7 @@ class PetView(
             text = label
             textSize = 14f
             setTextColor(if (filled) Color.WHITE else Color.parseColor("#22313F"))
-            setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+            setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt())
             background = if (filled) GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.parseColor("#7C5CFF"), Color.parseColor("#FF5CA8"))
@@ -212,9 +216,10 @@ class PetView(
                 action()
             }
         }
-        row.addView(btn(yes, true, onYes))
-        row.addView(View(context), LinearLayout.LayoutParams((8 * d).toInt(), 1))
-        row.addView(btn(no, false, onNo))
+        options.forEachIndexed { i, label ->
+            if (i > 0) row.addView(View(context), LinearLayout.LayoutParams((6 * d).toInt(), 1))
+            row.addView(btn(label, i == 0) { onPick(i) })
+        }
         box.addView(row)
 
         val alp = WindowManager.LayoutParams(

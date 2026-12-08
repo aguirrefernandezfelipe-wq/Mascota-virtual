@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     companion object {
         private const val PICK_FACE = 42
         private const val PICK_BODY = 43
+        private const val REQ_ACTIVITY = 7
 
         // Paleta: oscuro minimalista con acento degradado
         private val BG = Color.parseColor("#0E0F1A")
@@ -49,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var petTab: LinearLayout
     private lateinit var remTab: LinearLayout
     private lateinit var ownerTab: LinearLayout
+    private lateinit var dayTab: LinearLayout
     private var owner = OwnerProfile()
     private lateinit var remList: LinearLayout
     private lateinit var tabButtons: List<TextView>
@@ -87,7 +89,7 @@ class MainActivity : Activity() {
             background = rounded(CARD, 24)
             setPadding(px(4), px(4), px(4), px(4))
         }
-        tabButtons = listOf("Mascota", "Sobre ti", "Avisos").mapIndexed { i, label ->
+        tabButtons = listOf("Mascota", "Sobre ti", "Tu día", "Avisos").mapIndexed { i, label ->
             text(label, 15f, TEXT, bold = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, px(10), 0, px(10))
@@ -100,9 +102,11 @@ class MainActivity : Activity() {
         owner = OwnerProfile.load(this)
         petTab = buildPetTab()
         ownerTab = buildOwnerTab()
+        dayTab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         remTab = buildRemindersTab()
         root.addView(petTab)
         root.addView(ownerTab)
+        root.addView(dayTab)
         root.addView(remTab)
         Routine.scheduleAll(this)
         showTab(0)
@@ -117,12 +121,15 @@ class MainActivity : Activity() {
     private fun showTab(i: Int) {
         petTab.visibility = if (i == 0) View.VISIBLE else View.GONE
         ownerTab.visibility = if (i == 1) View.VISIBLE else View.GONE
-        remTab.visibility = if (i == 2) View.VISIBLE else View.GONE
+        dayTab.visibility = if (i == 2) View.VISIBLE else View.GONE
+        remTab.visibility = if (i == 3) View.VISIBLE else View.GONE
         tabButtons.forEachIndexed { idx, tv ->
             tv.background = if (idx == i) gradient(20) else null
             tv.setTextColor(if (idx == i) TEXT else SUB)
+            tv.textSize = 13f
         }
-        if (i == 2) renderReminders()
+        if (i == 2) renderDay(fetch = true)
+        if (i == 3) renderReminders()
     }
 
     // =====================================================================
@@ -351,6 +358,26 @@ class MainActivity : Activity() {
         tab.addView(label("¿Te pregunta si almorzaste y cenaste? (13:30 y 20:30)"))
         tab.addView(segmented(listOf("Sí", "No"), if (meals) 0 else 1) { meals = it == 0 })
 
+        // Clima
+        val cityIn = input("Ej: Santiago, Viña del Mar").apply { setText(Weather.city(this@MainActivity)) }
+        tab.addView(label("Tu ciudad (para el clima)"))
+        tab.addView(cityIn)
+
+        // Manejo
+        tab.addView(label("Aviso al manejar"))
+        tab.addView(hint("Si vas en auto y abres WhatsApp, Instagram u otra app que distrae, te recuerda no usar el celular. En Waze, Maps, DiDi o inDrive no dice nada."))
+        tab.addView(space(8))
+        tab.addView(segmented(listOf("Activado", "Desactivado"), if (Driving.enabled(this)) 0 else 1) {
+            if (it == 0) {
+                Driving.setEnabled(this, true)
+                if (!Driving.hasPermission(this) && Build.VERSION.SDK_INT >= 29) {
+                    requestPermissions(arrayOf(android.Manifest.permission.ACTIVITY_RECOGNITION), REQ_ACTIVITY)
+                }
+            } else {
+                Driving.setEnabled(this, false)
+            }
+        })
+
         // Medicamentos
         tab.addView(label("Medicamentos"))
         tab.addView(hint("Te pregunta \"¿Tomaste tus medicamentos?\" con botones Sí / Más tarde."))
@@ -392,6 +419,10 @@ class MainActivity : Activity() {
             )
             owner.save(this)
             Routine.scheduleAll(this)
+            val city = cityIn.text.toString().trim()
+            if (city.isNotEmpty() && city != Weather.city(this)) {
+                Weather.setCity(this, city) { _, msg -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+            }
             PetService.instance?.reloadOwner()
             val who = owner.callName()
             Toast.makeText(this, if (who.isEmpty()) "Guardado 🐾" else "¡Listo, $who! Ya te conozco mejor 🐾", Toast.LENGTH_LONG).show()
@@ -412,6 +443,127 @@ class MainActivity : Activity() {
         TimePickerDialog(this, android.R.style.Theme_Material_Dialog_Alert, { _, h, m ->
             onSet(h to m)
         }, start.first, start.second, true).show()
+    }
+
+    // =====================================================================
+    // Pestaña: Tu día (pantalla, clima, manejo, lo aprendido)
+    // =====================================================================
+
+    private fun renderDay(fetch: Boolean) {
+        dayTab.removeAllViews()
+        dayTab.addView(text("Tu día", 22f, TEXT, bold = true))
+        dayTab.addView(space(12))
+
+        // --- Tiempo en pantalla ---
+        val screen = card()
+        screen.addView(text("📱 TIEMPO EN PANTALLA", 12f, SUB, bold = true).apply { letterSpacing = 0.1f })
+        if (!AppWatcher.hasPermission(this)) {
+            screen.addView(space(8))
+            screen.addView(text("Activa \"Acceso al uso\" para verlo.", 14f, TEXT))
+            screen.addView(space(8))
+            screen.addView(ghostButton("Activar") { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) })
+        } else {
+            val apps = ScreenTime.today(this)
+            val total = apps.sumOf { it.ms }
+            screen.addView(text(ScreenTime.fmt(total), 34f, TEXT, bold = true))
+            screen.addView(text("Promedio de la semana: ${ScreenTime.fmt(ScreenTime.weekAverage(this))} al día", 13f, SUB))
+            screen.addView(space(12))
+            val max = apps.firstOrNull()?.ms?.coerceAtLeast(1) ?: 1
+            val barMax = resources.displayMetrics.widthPixels - px(110)
+            apps.take(5).forEach { a ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(text(a.label, 14f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(text(ScreenTime.fmt(a.ms), 13f, SUB))
+                screen.addView(row)
+                screen.addView(View(this).apply { background = gradient(4) },
+                    LinearLayout.LayoutParams(((barMax * a.ms) / max).toInt().coerceAtLeast(px(6)), px(6)).apply {
+                        setMargins(0, px(4), 0, px(10))
+                    })
+            }
+        }
+        dayTab.addView(screen)
+        dayTab.addView(space(12))
+
+        // --- Clima ---
+        val wx = card()
+        wx.addView(text("🌦️ CLIMA", 12f, SUB, bold = true).apply { letterSpacing = 0.1f })
+        if (!Weather.hasCity(this)) {
+            wx.addView(space(8))
+            wx.addView(text("Agrega tu ciudad en \"Sobre ti\" para recibir avisos de lluvia, calor y frío.", 14f, TEXT))
+        } else {
+            val f = Weather.cached(this)
+            wx.addView(text(Weather.city(this), 13f, SUB))
+            if (f != null) {
+                val (t0, e0) = Weather.describe(f.code)
+                wx.addView(text("$e0 ${f.temp}°", 34f, TEXT, bold = true))
+                wx.addView(text(t0, 14f, TEXT))
+                wx.addView(space(10))
+                val (t1, e1) = Weather.describe(f.today.code)
+                val (t2, e2) = Weather.describe(f.tomorrow.code)
+                wx.addView(text("Hoy  $e1 $t1 · ${f.today.max}° / ${f.today.min}° · lluvia ${f.today.rain}%", 14f, TEXT))
+                wx.addView(text("Mañana  $e2 $t2 · ${f.tomorrow.max}° / ${f.tomorrow.min}° · lluvia ${f.tomorrow.rain}%", 14f, TEXT))
+            } else {
+                wx.addView(text("Cargando...", 14f, SUB))
+            }
+            wx.addView(space(8))
+            wx.addView(text("Datos del clima: Open-Meteo.com (CC BY 4.0)", 11f, SUB))
+            if (fetch) {
+                Thread {
+                    Weather.fetch(this)
+                    runOnUiThread { if (dayTab.visibility == View.VISIBLE) renderDay(fetch = false) }
+                }.start()
+            }
+        }
+        dayTab.addView(wx)
+        dayTab.addView(space(12))
+
+        // --- Manejo ---
+        val drive = card()
+        drive.addView(text("🚗 AVISO AL MANEJAR", 12f, SUB, bold = true).apply { letterSpacing = 0.1f })
+        drive.addView(space(6))
+        drive.addView(text(
+            when {
+                !Driving.enabled(this) -> "Desactivado (actívalo en \"Sobre ti\")"
+                !Driving.hasPermission(this) -> "Falta el permiso de \"Actividad física\""
+                Driving.inVehicle(this) -> "Ahora: vas en vehículo 🚗"
+                else -> "Activado · ahora no vas en vehículo"
+            }, 15f, TEXT
+        ))
+        dayTab.addView(drive)
+        dayTab.addView(space(12))
+
+        // --- Lo que aprendió ---
+        val learn = card()
+        learn.addView(text("🧠 LO QUE SÉ DE TI", 12f, SUB, bold = true).apply { letterSpacing = 0.1f })
+        learn.addView(space(6))
+        val facts = Knowledge.summary(this).toMutableList()
+        Knowledge.usualWake(this)?.let { facts += "Sueles empezar el día cerca de las $it" }
+        if (facts.isEmpty()) {
+            learn.addView(text("Todavía te estoy conociendo. Te haré algunas preguntas de vez en cuando 😊", 14f, TEXT))
+        } else {
+            facts.forEach { learn.addView(text("• $it", 14f, TEXT).apply { setPadding(0, px(3), 0, px(3)) }) }
+            learn.addView(space(8))
+            learn.addView(ghostButton("Olvidar lo aprendido") {
+                Knowledge.forget(this)
+                renderDay(fetch = false)
+            })
+        }
+        dayTab.addView(learn)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_ACTIVITY) {
+            if (Driving.hasPermission(this)) {
+                Driving.start(this)
+                Toast.makeText(this, "¡Listo! Te cuidaré cuando manejes 🚗", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "Sin ese permiso no puedo saber cuándo manejas", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // =====================================================================

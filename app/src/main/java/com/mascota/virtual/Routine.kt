@@ -16,11 +16,13 @@ object Routine {
     const val LUNCH = 3
     const val DINNER = 4
     const val MED = 5
+    const val EVENING = 6
 
     private const val CODE_WAKE = 9001
     private const val CODE_SLEEP = 9002
     private const val CODE_LUNCH = 9003
     private const val CODE_DINNER = 9004
+    private const val CODE_EVENING = 9005
     private const val CODE_MED = 9100   // 9100..9119
     private const val CODE_SNOOZE = 9199
 
@@ -33,6 +35,7 @@ object Routine {
             schedule(context, CODE_LUNCH, LUNCH, 13, 30)
             schedule(context, CODE_DINNER, DINNER, 20, 30)
         }
+        schedule(context, CODE_EVENING, EVENING, 20, 0)
         p.medTimes().take(20).forEachIndexed { i, (h, m) -> schedule(context, CODE_MED + i, MED, h, m) }
     }
 
@@ -68,7 +71,7 @@ object Routine {
 
     private fun cancelAll(context: Context) {
         val am = context.getSystemService(AlarmManager::class.java)
-        val codes = listOf(CODE_WAKE, CODE_SLEEP, CODE_LUNCH, CODE_DINNER) + (CODE_MED until CODE_MED + 20)
+        val codes = listOf(CODE_WAKE, CODE_SLEEP, CODE_LUNCH, CODE_DINNER, CODE_EVENING) + (CODE_MED until CODE_MED + 20)
         codes.forEach { am.cancel(pending(context, it, 0, 0, 0)) }
     }
 }

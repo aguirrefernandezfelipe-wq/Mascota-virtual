@@ -18,6 +18,7 @@ class ReminderReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 Reminders.rescheduleAll(context)
                 Routine.scheduleAll(context)
+                Driving.start(context)
                 return
             }
             ACTION_ROUTINE -> {
@@ -47,6 +48,16 @@ class ReminderReceiver : BroadcastReceiver() {
         val pet = PetService.instance
         if (pet != null) {
             pet.routine(kind)
+        } else if (kind == Routine.EVENING) {
+            // Sin mascota activa: aviso de clima por notificación
+            val pending = goAsync()
+            Thread {
+                val owner = OwnerProfile.load(context)
+                Weather.fetch(context)?.let { Weather.eveningLine(it, owner.comma()) }?.let {
+                    notifyText(context, 2001, "🌦️ Clima de mañana", it)
+                }
+                pending.finish()
+            }.start()
         } else if (kind == Routine.MED) {
             // Sin mascota activa, al menos llega la notificación
             val owner = OwnerProfile.load(context)

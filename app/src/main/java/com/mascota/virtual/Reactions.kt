@@ -46,6 +46,10 @@ object LifeLines {
     @Volatile
     var owner = OwnerProfile()
 
+    /** Frases que salen de lo que la mascota aprendió (las actualiza el servicio). */
+    @Volatile
+    var learned: List<String> = emptyList()
+
     private fun hour() = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     private fun n() = owner.comma()
     private fun food() = owner.food.trim()
@@ -93,6 +97,8 @@ object LifeLines {
             "¿Me extrañaste${n()}? 😊", "Psst${n()}... aquí estoy 👀"
         )
         if (food().isNotEmpty()) base += "Tengo antojo de ${food()} 🤤"
+        // Lo aprendido sale más seguido
+        if (learned.isNotEmpty() && Math.random() < 0.5) return learned.random()
         return base.random()
     }
 
