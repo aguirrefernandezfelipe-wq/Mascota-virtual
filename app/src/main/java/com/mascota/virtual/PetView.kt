@@ -52,7 +52,10 @@ class PetView(
     // Animaciones reales (assets/pet/*.webp). Si no hay, se dibuja la mascota por código.
     private val sprites = PetSprites(context)
     private val config = CharacterConfig.load(context)
-    private val renderer = CharacterRenderer(config)
+    private val renderer = CharacterRenderer(config).apply {
+        if (config.species == CharacterConfig.FOTO) face = FacePhoto.load(context)
+    }
+    private var chatterCool = 20f
     private val useSprites = config.species == CharacterConfig.OFICIAL && sprites.available
     private var sprite: Drawable? = null
     private var idleClipTime = 0f
@@ -63,6 +66,7 @@ class PetView(
         time += dt
         stateTime += dt
         idleClipTime += dt
+        chatterCool -= dt
         idleSinceTouch += dt
         blinkTimer -= dt
         if (blinkTimer < -0.15f) blinkTimer = 2f + Random.nextFloat() * 3f
@@ -74,7 +78,18 @@ class PetView(
         when (state) {
             State.IDLE -> if (stateTime > stateDuration) {
                 when {
-                    idleSinceTouch > 45f -> setState(State.SLEEP)
+                    idleSinceTouch > (if (LifeLines.isNight()) 15f else 45f) -> {
+                        setState(State.SLEEP)
+                        if (LifeLines.isNight() && chatterCool <= 0f) {
+                            say(LifeLines.night(), wake = false)
+                            chatterCool = 600f
+                        }
+                    }
+                    chatterCool <= 0f && Random.nextFloat() < 0.05f -> {
+                        say(LifeLines.chatter())
+                        chatterCool = 120f
+                        setState(State.IDLE, 2.5f)
+                    }
                     Random.nextFloat() < 0.7f -> {
                         targetX = Random.nextFloat() * maxX
                         targetY = Random.nextFloat() * maxY
@@ -145,6 +160,15 @@ class PetView(
         facing = if (fromLeft) 1f else -1f
         idleSinceTouch = 0f
         setState(State.WALK)
+        showBubble(message)
+    }
+
+    /** Dice algo en un globo sin moverse. */
+    fun say(message: String, wake: Boolean = true) {
+        if (wake && state == State.SLEEP) {
+            idleSinceTouch = 0f
+            setState(State.IDLE, 2f)
+        }
         showBubble(message)
     }
 
@@ -237,6 +261,7 @@ class PetView(
                 else {
                     performClick()
                     setState(State.HAPPY)
+                    if (Random.nextFloat() < 0.35f) say(LifeLines.tap(), wake = false)
                 }
             }
         }

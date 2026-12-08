@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
@@ -16,6 +19,8 @@ import android.view.Gravity
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import kotlin.math.sqrt
 
 class PetService : Service() {
 
@@ -26,6 +31,27 @@ class PetService : Service() {
     private var watcher: AppWatcher? = null
     private var pollTimer = 0f
     private val lastReaction = HashMap<String, Long>()
+
+    /** Vida propia: desbloqueo, carga y batería baja. */
+    private val lifeEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT ->
+                    if (cooldown("unlock", 10 * 60_000L)) pet?.react(LifeLines.greeting())
+                Intent.ACTION_POWER_CONNECTED ->
+                    if (cooldown("power", 60_000L)) pet?.say(LifeLines.charging())
+                Intent.ACTION_BATTERY_LOW ->
+                    if (cooldown("lowbat", 10 * 60_000L)) pet?.react(LifeLines.lowBattery())
+            }
+        }
+    }
+
+    private fun cooldown(key: String, ms: Long): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - (lastReaction[key] ?: -ms) < ms) return false
+        lastReaction[key] = now
+        return true
+    }
 
     private val loop = object : Runnable {
         override fun run() {
@@ -61,7 +87,11 @@ class PetService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val dm = resources.displayMetrics
         // Lado = 22% del ancho -> ocupa ~3% del área de la pantalla (muy por debajo del 10%)
-        val size = (minOf(dm.widthPixels, dm.heightPixels) * 0.22f).toInt()
+        val pct = CharacterConfig.load(this).size
+            .coerceIn(CharacterConfig.SIZE_MIN, CharacterConfig.SIZE_MAX) / 100f
+        // Tope: nunca más del 10% del área de la pantalla
+        val maxSide = sqrt(0.10f * dm.widthPixels * dm.heightPixels)
+        val size = minOf(minOf(dm.widthPixels, dm.heightPixels) * pct, maxSide).toInt()
 
         val lp = WindowManager.LayoutParams(
             size, size,
@@ -82,6 +112,18 @@ class PetService : Service() {
         }
         lastFrame = SystemClock.uptimeMillis()
         handler.post(loop)
+
+        ContextCompat.registerReceiver(
+            this, lifeEvents,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_BATTERY_LOW)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        // Saludo al aparecer
+        handler.postDelayed({ pet?.say(LifeLines.greeting()) }, 800)
     }
 
     private fun onAppOpened(pkg: String) {
@@ -117,6 +159,8 @@ class PetService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(loop)
+        handler.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(lifeEvents) }
         pet?.let { it.release(); runCatching { wm.removeView(it) } }
         pet = null
         super.onDestroy()

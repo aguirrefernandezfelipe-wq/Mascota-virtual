@@ -1,6 +1,10 @@
 package com.mascota.virtual
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
@@ -19,12 +23,21 @@ class CharacterRenderer(var config: CharacterConfig) {
     private val ink = Color.parseColor("#22313F")
     private val pink = Color.parseColor("#F48FB1")
 
+    /** Cara recortada de una foto (modo "Mi foto"). */
+    var face: Bitmap? = null
+        set(value) {
+            field = value
+            faceShader = value?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+        }
+    private var faceShader: BitmapShader? = null
+    private val faceMatrix = Matrix()
+
     fun draw(
         c: Canvas, s: Float, pose: Pose, time: Float, poseTime: Float,
         facing: Float, blinking: Boolean
     ) {
         val cfg = config
-        val person = cfg.isPerson
+        val person = cfg.humanBody
         val body = cfg.bodyColorValue()
         val bodyDark = shade(body, 0.78f)
         val outfit = cfg.outfitColorValue()
@@ -88,6 +101,14 @@ class CharacterRenderer(var config: CharacterConfig) {
             fill(outfit)
             r.set(s * 0.35f, s * 0.57f, s * 0.65f, s * 0.62f)
             c.drawRoundRect(r, s * 0.03f, s * 0.03f, p)
+        }
+
+        // Modo "Mi foto": la cabeza es la foto recortada
+        if (cfg.species == CharacterConfig.FOTO) {
+            drawPhotoHead(c, cx, hy, hr, pose, time, poseTime, facing, outfit, cfg.accessory)
+            c.restore()
+            drawExtras(c, s, pose, time, poseTime)
+            return
         }
 
         // Orejas de atrás
@@ -208,6 +229,10 @@ class CharacterRenderer(var config: CharacterConfig) {
 
         c.restore()
 
+        drawExtras(c, s, pose, time, poseTime)
+    }
+
+    private fun drawExtras(c: Canvas, s: Float, pose: Pose, time: Float, poseTime: Float) {
         // Zzz al dormir
         if (pose == Pose.SLEEP) {
             fill(Color.parseColor("#5B6C8F"))
@@ -227,6 +252,51 @@ class CharacterRenderer(var config: CharacterConfig) {
             c.drawCircle(hx + rr * 0.7f, hh, rr, p)
             tri(c, hx - rr * 1.6f, hh + rr * 0.3f, hx, hh + rr * 2f, hx + rr * 1.6f, hh + rr * 0.3f)
         }
+    }
+
+    private fun drawPhotoHead(
+        c: Canvas, cx: Float, hy: Float, hr: Float, pose: Pose, time: Float,
+        poseTime: Float, facing: Float, outfit: Int, accessory: Int
+    ) {
+        val r0 = hr * 1.12f   // la foto se ve un poco más grande
+        // La cabeza se ladea suave (y más cuando está feliz o la arrastras)
+        val tilt = when (pose) {
+            Pose.HAPPY -> sin(poseTime * 14f) * 12f
+            Pose.DRAG -> sin(time * 20f) * 8f
+            Pose.SLEEP -> 14f
+            else -> sin(time * 2.2f) * 5f
+        }
+        c.save()
+        c.rotate(tilt, cx, hy + r0)
+        val shader = faceShader
+        val bmp = face
+        if (shader != null && bmp != null) {
+            val scale = (r0 * 2f) / bmp.width
+            faceMatrix.setScale(scale, scale)
+            faceMatrix.postTranslate(cx - r0, hy - r0)
+            shader.setLocalMatrix(faceMatrix)
+            fill(Color.WHITE)
+            p.shader = shader
+            c.drawCircle(cx, hy, r0, p)
+            p.shader = null
+            if (pose == Pose.SLEEP) {
+                fill(Color.argb(70, 20, 30, 60))
+                c.drawCircle(cx, hy, r0, p)
+            }
+        } else {
+            fill(Color.parseColor("#DDE3EA"))
+            c.drawCircle(cx, hy, r0, p)
+            fill(Color.parseColor("#8A97A8"))
+            p.textSize = r0
+            p.textAlign = Paint.Align.CENTER
+            c.drawText("?", cx, hy + r0 * 0.35f, p)
+            p.textAlign = Paint.Align.LEFT
+        }
+        stroke(Color.WHITE, hr * 0.07f)
+        c.drawCircle(cx, hy, r0, p)
+        // Gorros y corona sí; los lentes no calzan con una foto
+        if (accessory >= 3) drawAccessory(c, accessory, cx, hy - hr * 0.1f, r0, hy, cx, cx, facing, outfit)
+        c.restore()
     }
 
     private fun drawArm(c: Canvas, px: Float, py: Float, angle: Float, s: Float, color: Int, hand: Int) {

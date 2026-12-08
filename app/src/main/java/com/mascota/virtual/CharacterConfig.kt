@@ -12,11 +12,14 @@ data class CharacterConfig(
     val outfitColor: Int = 0,
     val eyes: Int = 0,
     val accessory: Int = 0,
-    val name: String = "Mascota"
+    val name: String = "Mascota",
+    val size: Int = 22
 ) {
     val isPerson: Boolean get() = species == PERSONA
+    /** Persona y "Mi foto" usan cuerpo humano (ropa + manos color piel). */
+    val humanBody: Boolean get() = species == PERSONA || species == FOTO
 
-    fun bodyColorValue(): Int = pick(if (isPerson) SKIN else FUR, bodyColor)
+    fun bodyColorValue(): Int = pick(if (humanBody) SKIN else FUR, bodyColor)
     fun hairColorValue(): Int = pick(HAIR_COLORS, hairColor)
     fun outfitColorValue(): Int = pick(OUTFIT, outfitColor)
 
@@ -25,7 +28,7 @@ data class CharacterConfig(
             .putInt("species", species).putInt("bodyColor", bodyColor)
             .putInt("hairStyle", hairStyle).putInt("hairColor", hairColor)
             .putInt("outfitColor", outfitColor).putInt("eyes", eyes)
-            .putInt("accessory", accessory).putString("name", name)
+            .putInt("accessory", accessory).putString("name", name).putInt("size", size)
             .apply()
     }
 
@@ -37,9 +40,13 @@ data class CharacterConfig(
         const val GATO = 2
         const val CONEJO = 3
         const val OSO = 4
-        const val OFICIAL = 5
+        const val FOTO = 5
+        const val OFICIAL = 6
 
-        val SPECIES = listOf("Persona", "Perro", "Gato", "Conejo", "Oso", "Oficial 3D")
+        const val SIZE_MIN = 12
+        const val SIZE_MAX = 40
+
+        val SPECIES = listOf("Persona", "Perro", "Gato", "Conejo", "Oso", "Mi foto", "Oficial 3D")
         val HAIR_STYLES = listOf("Corto", "Largo", "Puntas", "Moño", "Calvo")
         val EYES = listOf("Normales", "Grandes", "Felices", "Serios")
         val ACCESSORIES = listOf("Nada", "Lentes", "Lentes de sol", "Jockey", "Gorro", "Corona")
@@ -63,7 +70,8 @@ data class CharacterConfig(
                 outfitColor = p.getInt("outfitColor", d.outfitColor),
                 eyes = p.getInt("eyes", d.eyes),
                 accessory = p.getInt("accessory", d.accessory),
-                name = p.getString("name", d.name) ?: d.name
+                name = p.getString("name", d.name) ?: d.name,
+                size = p.getInt("size", d.size)
             )
         }
     }

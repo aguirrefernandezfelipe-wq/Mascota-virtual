@@ -26,4 +26,6 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    // Detección de caras dentro del celular (gratis, sin internet)
+    implementation("com.google.mlkit:face-detection:16.1.7")
 }

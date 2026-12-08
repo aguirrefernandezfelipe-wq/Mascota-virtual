@@ -15,11 +15,16 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 
 /** Editor del personaje + botones para activar la mascota. */
 class MainActivity : Activity() {
+
+    companion object {
+        private const val PICK_PHOTO = 42
+    }
 
     private var config = CharacterConfig()
     private lateinit var preview: CharacterPreview
@@ -60,6 +65,7 @@ class MainActivity : Activity() {
 
         preview = CharacterPreview(this)
         preview.renderer.config = config
+        preview.renderer.face = FacePhoto.load(this)
         root.addView(preview, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, (210 * dp).toInt()
         ))
@@ -70,6 +76,23 @@ class MainActivity : Activity() {
             setSingleLine()
         }
         root.addView(nameField)
+
+        // Tamaño (tope: 10% de la pantalla)
+        val sizeLabel = label("Tamaño: ${config.size}%")
+        root.addView(sizeLabel)
+        root.addView(SeekBar(this).apply {
+            min = CharacterConfig.SIZE_MIN
+            max = CharacterConfig.SIZE_MAX
+            progress = config.size.coerceIn(CharacterConfig.SIZE_MIN, CharacterConfig.SIZE_MAX)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, value: Int, fromUser: Boolean) {
+                    config = config.copy(size = value)
+                    sizeLabel.text = "Tamaño: $value%"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        })
 
         options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(options)
@@ -114,6 +137,18 @@ class MainActivity : Activity() {
             options.addView(label("Usa el personaje 3D incluido en la app."))
             return
         }
+        if (config.species == CharacterConfig.FOTO) {
+            options.addView(label("Tu foto (se busca la cara automáticamente)"))
+            options.addView(Button(this).apply {
+                text = if (preview.renderer.face == null) "Elegir foto" else "Cambiar foto"
+                setOnClickListener { pickPhoto() }
+            })
+            colorRow("Manos", CharacterConfig.SKIN, config.bodyColor) { config.copy(bodyColor = it) }
+            colorRow("Ropa", CharacterConfig.OUTFIT, config.outfitColor) { config.copy(outfitColor = it) }
+            textRow("Accesorio", listOf("Nada", "Jockey", "Gorro", "Corona"),
+                config.accessory, ids = listOf(0, 3, 4, 5)) { config.copy(accessory = it) }
+            return
+        }
         val person = config.isPerson
         colorRow(if (person) "Piel" else "Pelaje",
             if (person) CharacterConfig.SKIN else CharacterConfig.FUR, config.bodyColor) {
@@ -135,10 +170,14 @@ class MainActivity : Activity() {
         buildOptions()
     }
 
-    private fun textRow(title: String, items: List<String>, selected: Int, onPick: (Int) -> CharacterConfig) {
+    private fun textRow(
+        title: String, items: List<String>, selected: Int,
+        ids: List<Int>? = null, onPick: (Int) -> CharacterConfig
+    ) {
         options.addView(label(title))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        items.forEachIndexed { i, txt ->
+        items.forEachIndexed { idx, txt ->
+            val i = ids?.getOrNull(idx) ?: idx
             val sel = i == selected
             row.addView(TextView(this).apply {
                 text = txt
@@ -190,6 +229,37 @@ class MainActivity : Activity() {
 
     private fun space(h: Int) = View(this).apply {
         layoutParams = LinearLayout.LayoutParams(1, (h * dp).toInt())
+    }
+
+    // ---------- Foto ----------
+
+    private fun pickPhoto() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT)
+            .setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent.createChooser(intent, "Elige una foto"), PICK_PHOTO)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != PICK_PHOTO || resultCode != RESULT_OK || uri == null) return
+        Toast.makeText(this, "Buscando la cara...", Toast.LENGTH_SHORT).show()
+        FacePhoto.process(this, uri) { ok, faceFound ->
+            if (!ok) {
+                Toast.makeText(this, "No pude abrir esa foto", Toast.LENGTH_LONG).show()
+                return@process
+            }
+            preview.renderer.face = FacePhoto.load(this)
+            Toast.makeText(
+                this,
+                if (faceFound) "¡Listo! Encontré la cara 😄" else "No vi una cara; usé el centro de la foto",
+                Toast.LENGTH_LONG
+            ).show()
+            refresh()
+        }
     }
 
     // ---------- Activar ----------

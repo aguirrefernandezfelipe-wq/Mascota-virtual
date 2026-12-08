@@ -38,3 +38,31 @@ object Reactions {
         }
     }
 }
+
+/** Frases de "vida propia": hora del día, batería, aburrimiento, cariño. */
+object LifeLines {
+
+    private fun hour() = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+
+    fun isNight(): Boolean = hour() >= 23 || hour() < 6
+
+    fun greeting(): String = when (hour()) {
+        in 6..11 -> listOf("¡Buenos días! ☀️", "¡Arriba, que hay que trabajar! 💪", "¿Ya tomaste desayuno? ☕").random()
+        in 12..19 -> listOf("¡Buenas tardes! 😄", "¡Volviste! 🙌", "¿Cómo va el día? 🤔").random()
+        in 20..22 -> listOf("¡Buenas noches! 🌙", "¿Cansado? Yo también 🥱").random()
+        else -> listOf("¿Qué haces despierto? 🌙", "Ya es tarde... 😴").random()
+    }
+
+    fun charging() = listOf("¡Qué rico, comida! 🔌", "Ñam ñam, energía ⚡", "Gracias por cargarme 😋").random()
+
+    fun lowBattery() = listOf("Tengo hambre... carga el celular 🪫", "Me estoy quedando sin energía 😵").random()
+
+    fun chatter() = listOf(
+        "¿Jugamos? 🎈", "Estoy aburrido 🥱", "Tócame 👉👈", "Me gusta pasear por aquí 🚶",
+        "¿Me extrañaste? 😊", "Psst... aquí estoy 👀"
+    ).random()
+
+    fun tap() = listOf("¡Jiji! 😆", "¡Cosquillas! 🤭", "¡Otra vez! 🙌", "Te quiero 💚").random()
+
+    fun night() = listOf("Es tarde, a dormir 😴", "Buenas noches... zzz 🌙").random()
+}
