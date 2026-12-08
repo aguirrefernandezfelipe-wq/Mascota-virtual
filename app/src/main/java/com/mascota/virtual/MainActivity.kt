@@ -541,6 +541,23 @@ class MainActivity : Activity() {
         learn.addView(space(6))
         val facts = Knowledge.summary(this).toMutableList()
         Knowledge.usualWake(this)?.let { facts += "Sueles empezar el día cerca de las $it" }
+        val pending = Knowledge.pendingCount(this)
+        learn.addView(text(
+            if (pending > 0) "Me quedan $pending preguntas para conocerte mejor" else "¡Ya respondiste todas mis preguntas! 🎉",
+            13f, SUB
+        ).apply { setPadding(0, 0, 0, px(8)) })
+        if (pending > 0) {
+            learn.addView(primaryButton("Pregúntame algo ahora") {
+                val pet = PetService.instance
+                if (pet == null) {
+                    Toast.makeText(this, "Primero activa tu mascota en la pestaña Mascota", Toast.LENGTH_LONG).show()
+                } else {
+                    moveTaskToBack(true)
+                    pet.askNextQuestion(force = true)
+                }
+            })
+            learn.addView(space(10))
+        }
         if (facts.isEmpty()) {
             learn.addView(text("Todavía te estoy conociendo. Te haré algunas preguntas de vez en cuando 😊", 14f, TEXT))
         } else {

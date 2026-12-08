@@ -131,7 +131,7 @@ class PetView(
         }
         askView?.let { v ->
             askTime -= dt
-            if (askTime <= 0f) dismissAsk() else askLp?.let { placeAbove(v, it) }
+            if (askTime <= 0f) dismissAsk() else if (!askTyping) askLp?.let { placeAbove(v, it) }
         }
         if (sleepSoon && state == State.IDLE && bubble == null) {
             sleepSoon = false
@@ -237,7 +237,111 @@ class PetView(
         placeAbove(box, alp)
     }
 
+    /** Pregunta abierta: se escribe la respuesta. onAnswer("") = la saltó. */
+    fun askText(question: String, hint: String, onAnswer: (String) -> Unit) {
+        dismissAsk()
+        enterFromEdge()
+        val d = resources.displayMetrics.density
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((14 * d).toInt(), (12 * d).toInt(), (14 * d).toInt(), (12 * d).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 18 * d
+                setStroke((1.5f * d).toInt(), Color.parseColor("#DDE3EA"))
+            }
+            elevation = 6 * d
+        }
+        box.addView(TextView(context).apply {
+            text = question
+            textSize = 15f
+            setTextColor(Color.parseColor("#22313F"))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.7f).toInt()
+        })
+        val alp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        }
+        val field = android.widget.EditText(context).apply {
+            this.hint = hint
+            textSize = 15f
+            setTextColor(Color.parseColor("#22313F"))
+            setHintTextColor(Color.parseColor("#9AA0B8"))
+            setSingleLine()
+            minWidth = (resources.displayMetrics.widthPixels * 0.55f).toInt()
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F3F5F9")); cornerRadius = 12 * d
+            }
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+            // Al tocar el campo, la ventana acepta el teclado y sube a la parte de arriba
+            setOnTouchListener { v, ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_UP && !askTyping) {
+                    askTyping = true
+                    alp.flags = alp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                    alp.x = ((resources.displayMetrics.widthPixels - box.width) / 2).coerceAtLeast(0)
+                    alp.y = (resources.displayMetrics.heightPixels * 0.12f).toInt()
+                    runCatching { wm.updateViewLayout(box, alp) }
+                    v.requestFocus()
+                    v.post {
+                        (context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                            as android.view.inputmethod.InputMethodManager)
+                            .showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                    }
+                }
+                false
+            }
+        }
+        box.addView(field, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = (10 * d).toInt() })
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (10 * d).toInt(), 0, 0)
+        }
+        fun btn(label: String, filled: Boolean, action: () -> Unit) = TextView(context).apply {
+            text = label
+            textSize = 14f
+            setTextColor(if (filled) Color.WHITE else Color.parseColor("#22313F"))
+            setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+            background = if (filled) GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#7C5CFF"), Color.parseColor("#FF5CA8"))
+            ).apply { cornerRadius = 16 * d } else GradientDrawable().apply {
+                setColor(Color.parseColor("#EEF1F5")); cornerRadius = 16 * d
+            }
+            setOnClickListener {
+                (context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager)
+                    .hideSoftInputFromWindow(field.windowToken, 0)
+                dismissAsk()
+                idleSinceTouch = 0f
+                action()
+            }
+        }
+        row.addView(btn("Guardar", true) { onAnswer(field.text.toString().trim()) })
+        row.addView(View(context), LinearLayout.LayoutParams((6 * d).toInt(), 1))
+        row.addView(btn("Saltar", false) { onAnswer("") })
+        box.addView(row)
+
+        runCatching { wm.addView(box, alp) }
+        askView = box
+        askLp = alp
+        askTime = 120f
+        askTyping = false
+        placeAbove(box, alp)
+    }
+
+    private var askTyping = false
+
     private fun dismissAsk() {
+        askTyping = false
         askView?.let { runCatching { wm.removeView(it) } }
         askView = null
         askLp = null
@@ -371,7 +475,8 @@ class PetView(
                 else {
                     performClick()
                     setState(State.HAPPY)
-                    if (Random.nextFloat() < 0.35f) say(LifeLines.tap(), wake = false)
+                    if (Random.nextFloat() < 0.12f && PetService.instance?.askNextQuestion() == true) Unit
+                    else if (Random.nextFloat() < 0.35f) say(LifeLines.tap(), wake = false)
                 }
             }
         }

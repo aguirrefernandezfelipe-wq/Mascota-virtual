@@ -136,20 +136,35 @@ class PetService : Service() {
         if (h in 10..20 && !Knowledge.moodAskedToday(this) && Math.random() < 0.3) {
             Knowledge.markMood(this)
             val q = Knowledge.MOOD
-            p.ask(q.text, q.options) { p.say(Knowledge.reply(q.key, it, n), duration = 5f) }
+            p.ask(q.text, q.options) { idx ->
+                val tip = if (idx == 2) Knowledge.stressTip(this)?.let { " $it" } ?: "" else ""
+                p.say(Knowledge.reply(q.key, idx, n) + tip, duration = 6f)
+            }
             return
         }
 
-        // Conocerte: una pregunta de vez en cuando (máx. 2 al día)
-        if (Math.random() < 0.25) {
-            Knowledge.nextQuestion(this)?.let { q ->
-                Knowledge.markAsked(this)
-                p.ask(q.text, q.options) { idx ->
-                    Knowledge.save(this, q.key, idx)
-                    p.say(Knowledge.reply(q.key, idx, n), duration = 5f)
-                }
+        // Conocerte: una pregunta de vez en cuando (máx. 3 al día)
+        if (Math.random() < 0.35) askNextQuestion()
+    }
+
+    /** Hace la siguiente pregunta para conocerte. Devuelve true si preguntó algo. */
+    fun askNextQuestion(force: Boolean = false): Boolean {
+        val p = pet ?: return false
+        val q = Knowledge.nextQuestion(this, force) ?: return false
+        val n = LifeLines.owner.comma()
+        Knowledge.markAsked(this)
+        if (q.isText) {
+            p.askText(q.text, q.hint) { value ->
+                Knowledge.saveText(this, q.key, value)
+                p.say(Knowledge.replyText(q.key, value, n), duration = 5f)
+            }
+        } else {
+            p.ask(q.text, q.options) { idx ->
+                Knowledge.save(this, q.key, idx)
+                p.say(Knowledge.reply(q.key, idx, n), duration = 5f)
             }
         }
+        return true
     }
 
     /** Eventos de la rutina diaria. */
