@@ -17,6 +17,11 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 Reminders.rescheduleAll(context)
+                Routine.scheduleAll(context)
+                return
+            }
+            ACTION_ROUTINE -> {
+                onRoutine(context, intent)
                 return
             }
             ACTION_FIRE -> Unit
@@ -29,6 +34,45 @@ class ReminderReceiver : BroadcastReceiver() {
         PetService.instance?.remind(r)
 
         if (r.daily) Reminders.schedule(context, r) else Reminders.remove(context, r.id)
+    }
+
+    private fun onRoutine(context: Context, intent: Intent) {
+        val kind = intent.getIntExtra("kind", 0)
+        val code = intent.getIntExtra("code", 0)
+        val h = intent.getIntExtra("h", -1)
+        val m = intent.getIntExtra("m", -1)
+        // Las diarias se reprograman para mañana (el "más tarde" no se repite)
+        if (h >= 0 && m >= 0) Routine.schedule(context, code, kind, h, m)
+
+        val pet = PetService.instance
+        if (pet != null) {
+            pet.routine(kind)
+        } else if (kind == Routine.MED) {
+            // Sin mascota activa, al menos llega la notificación
+            val owner = OwnerProfile.load(context)
+            notifyText(context, 2000, "💊 Medicamentos",
+                "¿Tomaste tus medicamentos${owner.comma()}?" +
+                    (if (owner.medsName.isNotBlank()) " (${owner.medsName})" else ""))
+        }
+    }
+
+    private fun notifyText(context: Context, id: Int, title: String, body: String) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CH_REMINDER, "Recordatorios", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val open = PendingIntent.getActivity(
+            context, id, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(context, CH_REMINDER)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(id, n) }
     }
 
     private fun notify(context: Context, r: Reminder) {
@@ -68,6 +112,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_FIRE = "com.mascota.virtual.RECORDATORIO"
+        const val ACTION_ROUTINE = "com.mascota.virtual.RUTINA"
         private const val CH_ALARM = "alarmas"
         private const val CH_REMINDER = "recordatorios"
     }

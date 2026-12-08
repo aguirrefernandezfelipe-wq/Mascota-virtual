@@ -2,6 +2,7 @@ package com.mascota.virtual
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -47,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var nameField: EditText
     private lateinit var petTab: LinearLayout
     private lateinit var remTab: LinearLayout
+    private lateinit var ownerTab: LinearLayout
+    private var owner = OwnerProfile()
     private lateinit var remList: LinearLayout
     private lateinit var tabButtons: List<TextView>
     private var hasOfficial = false
@@ -84,7 +87,7 @@ class MainActivity : Activity() {
             background = rounded(CARD, 24)
             setPadding(px(4), px(4), px(4), px(4))
         }
-        tabButtons = listOf("Mi mascota", "Recordatorios").mapIndexed { i, label ->
+        tabButtons = listOf("Mascota", "Sobre ti", "Avisos").mapIndexed { i, label ->
             text(label, 15f, TEXT, bold = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, px(10), 0, px(10))
@@ -94,10 +97,14 @@ class MainActivity : Activity() {
         root.addView(tabs)
         root.addView(space(18))
 
+        owner = OwnerProfile.load(this)
         petTab = buildPetTab()
+        ownerTab = buildOwnerTab()
         remTab = buildRemindersTab()
         root.addView(petTab)
+        root.addView(ownerTab)
         root.addView(remTab)
+        Routine.scheduleAll(this)
         showTab(0)
 
         setContentView(ScrollView(this).apply {
@@ -109,12 +116,13 @@ class MainActivity : Activity() {
 
     private fun showTab(i: Int) {
         petTab.visibility = if (i == 0) View.VISIBLE else View.GONE
-        remTab.visibility = if (i == 1) View.VISIBLE else View.GONE
+        ownerTab.visibility = if (i == 1) View.VISIBLE else View.GONE
+        remTab.visibility = if (i == 2) View.VISIBLE else View.GONE
         tabButtons.forEachIndexed { idx, tv ->
             tv.background = if (idx == i) gradient(20) else null
             tv.setTextColor(if (idx == i) TEXT else SUB)
         }
-        if (i == 1) renderReminders()
+        if (i == 2) renderReminders()
     }
 
     // =====================================================================
@@ -238,6 +246,7 @@ class MainActivity : Activity() {
             config.copy(outfitColor = it)
         }
         textRow("Ojos", CharacterConfig.EYES, config.eyes) { config.copy(eyes = it) }
+        colorRow("Color de ojos", CharacterConfig.EYE_COLORS, config.eyeColor) { config.copy(eyeColor = it) }
         textRow("Accesorio", CharacterConfig.ACCESSORIES, config.accessory) { config.copy(accessory = it) }
     }
 
@@ -277,6 +286,132 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(px(38), px(38)).apply { marginEnd = px(10) })
         }
         options.addView(scrollRow(row))
+    }
+
+    // =====================================================================
+    // Pestaña: Sobre ti (lo que la mascota sabe de su dueño)
+    // =====================================================================
+
+    private fun buildOwnerTab(): LinearLayout {
+        val tab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tab.addView(text("Cuéntale de ti", 22f, TEXT, bold = true))
+        tab.addView(hint("Así tu mascota te conoce y te habla por tu nombre. Todo queda guardado solo en tu celular 🔒"))
+
+        val nameIn = input("Ej: Felipe").apply { setText(owner.name) }
+        tab.addView(label("¿Cómo te llamas?"))
+        tab.addView(nameIn)
+
+        val nickIn = input("Ej: Feli, jefe, compadre").apply { setText(owner.nicknames) }
+        tab.addView(label("Apodos (separados por coma)"))
+        tab.addView(nickIn)
+
+        val foodIn = input("Ej: completos, sushi, asado").apply { setText(owner.food) }
+        tab.addView(label("¿Qué te gusta comer?"))
+        tab.addView(foodIn)
+
+        // Cumpleaños
+        var birthday = owner.birthday
+        tab.addView(label("Tu cumpleaños"))
+        val bdayBtn = ghostButton(birthdayText(birthday)) {}
+        bdayBtn.setOnClickListener {
+            val d = birthday.split("-").mapNotNull { it.toIntOrNull() }
+            val day = d.getOrNull(0) ?: 1
+            val month = (d.getOrNull(1) ?: 1) - 1
+            DatePickerDialog(this, android.R.style.Theme_Material_Dialog_Alert, { _, _, m, dd ->
+                birthday = "%02d-%02d".format(dd, m + 1)
+                bdayBtn.text = birthdayText(birthday)
+            }, 2000, month, day).show()
+        }
+        tab.addView(bdayBtn)
+
+        // Horarios
+        var wake = owner.wakeH to owner.wakeM
+        var sleep = owner.sleepH to owner.sleepM
+        val times = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val wakeCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val sleepCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wakeCol.addView(label("Me levanto"))
+        val wakeBtn = ghostButton("☀️  " + hm(wake)) {}
+        wakeBtn.setOnClickListener {
+            pickTime(wake) { wake = it; wakeBtn.text = "☀️  " + hm(it) }
+        }
+        wakeCol.addView(wakeBtn)
+        sleepCol.addView(label("Me acuesto"))
+        val sleepBtn = ghostButton("🌙  " + hm(sleep)) {}
+        sleepBtn.setOnClickListener {
+            pickTime(sleep) { sleep = it; sleepBtn.text = "🌙  " + hm(it) }
+        }
+        sleepCol.addView(sleepBtn)
+        times.addView(wakeCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = px(8) })
+        times.addView(sleepCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tab.addView(times)
+
+        // Comidas
+        var meals = owner.mealReminders
+        tab.addView(label("¿Te pregunta si almorzaste y cenaste? (13:30 y 20:30)"))
+        tab.addView(segmented(listOf("Sí", "No"), if (meals) 0 else 1) { meals = it == 0 })
+
+        // Medicamentos
+        tab.addView(label("Medicamentos"))
+        tab.addView(hint("Te pregunta \"¿Tomaste tus medicamentos?\" con botones Sí / Más tarde."))
+        tab.addView(space(8))
+        val medsIn = input("Nombre (opcional). Ej: vitaminas").apply { setText(owner.medsName) }
+        tab.addView(medsIn)
+        val medTimes = owner.medTimes().toMutableList()
+        val medsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun renderMeds() {
+            medsRow.removeAllViews()
+            medTimes.sortBy { it.first * 60 + it.second }
+            medTimes.forEach { t ->
+                medsRow.addView(chip("💊 ${hm(t)}  ✕", true) {}.apply {
+                    setOnClickListener { medTimes.remove(t); renderMeds() }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = px(8) })
+            }
+            medsRow.addView(chip("+ Hora", false) {
+                pickTime(8 to 0) { t -> if (t !in medTimes) medTimes += t; renderMeds() }
+            })
+        }
+        renderMeds()
+        tab.addView(space(10))
+        tab.addView(scrollRow(medsRow))
+
+        tab.addView(space(24))
+        tab.addView(primaryButton("Guardar") {
+            owner = OwnerProfile(
+                name = nameIn.text.toString().trim(),
+                nicknames = nickIn.text.toString().trim(),
+                food = foodIn.text.toString().trim(),
+                birthday = birthday,
+                wakeH = wake.first, wakeM = wake.second,
+                sleepH = sleep.first, sleepM = sleep.second,
+                mealReminders = meals,
+                medsName = medsIn.text.toString().trim(),
+                medsTimes = medTimes.joinToString(",") { hm(it) }
+            )
+            owner.save(this)
+            Routine.scheduleAll(this)
+            PetService.instance?.reloadOwner()
+            val who = owner.callName()
+            Toast.makeText(this, if (who.isEmpty()) "Guardado 🐾" else "¡Listo, $who! Ya te conozco mejor 🐾", Toast.LENGTH_LONG).show()
+        })
+        return tab
+    }
+
+    private fun hm(t: Pair<Int, Int>) = "%02d:%02d".format(t.first, t.second)
+
+    private fun birthdayText(b: String): String {
+        val months = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+            "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+        val d = b.split("-").mapNotNull { it.toIntOrNull() }
+        return if (d.size == 2 && d[1] in 1..12) "🎂  ${d[0]} de ${months[d[1] - 1]}" else "🎂  Elegir fecha"
+    }
+
+    private fun pickTime(start: Pair<Int, Int>, onSet: (Pair<Int, Int>) -> Unit) {
+        TimePickerDialog(this, android.R.style.Theme_Material_Dialog_Alert, { _, h, m ->
+            onSet(h to m)
+        }, start.first, start.second, true).show()
     }
 
     // =====================================================================
@@ -394,11 +529,11 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun segmented(items: List<String>, onPick: (Int) -> Unit): View {
+    private fun segmented(items: List<String>, initial: Int = 0, onPick: (Int) -> Unit): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val chips = mutableListOf<TextView>()
         items.forEachIndexed { i, label ->
-            val c = chip(label, i == 0) {}
+            val c = chip(label, i == initial) {}
             c.setOnClickListener {
                 chips.forEachIndexed { j, other -> styleChip(other, j == i) }
                 onPick(i)

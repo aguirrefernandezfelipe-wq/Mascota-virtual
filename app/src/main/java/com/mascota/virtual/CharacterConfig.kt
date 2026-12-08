@@ -13,7 +13,8 @@ data class CharacterConfig(
     val eyes: Int = 0,
     val accessory: Int = 0,
     val name: String = "Mascota",
-    val size: Int = 22
+    val size: Int = 22,
+    val eyeColor: Int = 0
 ) {
     val isPerson: Boolean get() = species == PERSONA
     /** Persona y "Mi foto" usan cuerpo humano (ropa + manos color piel). */
@@ -22,13 +23,14 @@ data class CharacterConfig(
     fun bodyColorValue(): Int = pick(if (humanBody) SKIN else FUR, bodyColor)
     fun hairColorValue(): Int = pick(HAIR_COLORS, hairColor)
     fun outfitColorValue(): Int = pick(OUTFIT, outfitColor)
+    fun eyeColorValue(): Int = pick(EYE_COLORS, eyeColor)
 
     fun save(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt("species", species).putInt("bodyColor", bodyColor)
             .putInt("hairStyle", hairStyle).putInt("hairColor", hairColor)
             .putInt("outfitColor", outfitColor).putInt("eyes", eyes)
-            .putInt("accessory", accessory).putString("name", name).putInt("size", size)
+            .putInt("accessory", accessory).putString("name", name).putInt("size", size).putInt("eyeColor", eyeColor)
             .apply()
     }
 
@@ -55,6 +57,7 @@ data class CharacterConfig(
         val SKIN = colors("#FFE0C4", "#F5C9A0", "#D9A273", "#B07A4F", "#7A4E2E")
         val FUR = colors("#C98B5A", "#F2F2F2", "#3B3B3B", "#F4A640", "#9AA3AD", "#7ED6A5", "#F7A8C8")
         val HAIR_COLORS = colors("#2B1B12", "#5A3A22", "#C9A26B", "#B5482E", "#9E9E9E", "#3A6FD8")
+        val EYE_COLORS = colors("#6B4226", "#3A7BD5", "#3FA34D", "#C98A2B", "#2B2B2B", "#8E5BD8")
         val OUTFIT = colors("#D32F2F", "#1E88E5", "#43A047", "#212121", "#FFB300", "#8E24AA", "#FFFFFF")
 
         private fun colors(vararg hex: String) = hex.map { Color.parseColor(it) }
@@ -72,7 +75,8 @@ data class CharacterConfig(
                 eyes = p.getInt("eyes", d.eyes),
                 accessory = p.getInt("accessory", d.accessory),
                 name = p.getString("name", d.name) ?: d.name,
-                size = p.getInt("size", d.size)
+                size = p.getInt("size", d.size),
+                eyeColor = p.getInt("eyeColor", d.eyeColor)
             )
         }
     }

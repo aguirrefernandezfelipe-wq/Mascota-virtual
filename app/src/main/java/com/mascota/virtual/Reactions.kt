@@ -39,30 +39,64 @@ object Reactions {
     }
 }
 
-/** Frases de "vida propia": hora del día, batería, aburrimiento, cariño. */
+/** Frases de "vida propia", personalizadas con lo que sabe del dueño. */
 object LifeLines {
 
+    /** Perfil del dueño (lo carga la mascota al iniciar). */
+    @Volatile
+    var owner = OwnerProfile()
+
     private fun hour() = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    private fun n() = owner.comma()
+    private fun food() = owner.food.trim()
 
-    fun isNight(): Boolean = hour() >= 23 || hour() < 6
+    fun isNight(): Boolean = owner.isSleepTime()
 
-    fun greeting(): String = when (hour()) {
-        in 6..11 -> listOf("¡Buenos días! ☀️", "¡Arriba, que hay que trabajar! 💪", "¿Ya tomaste desayuno? ☕").random()
-        in 12..19 -> listOf("¡Buenas tardes! 😄", "¡Volviste! 🙌", "¿Cómo va el día? 🤔").random()
-        in 20..22 -> listOf("¡Buenas noches! 🌙", "¿Cansado? Yo también 🥱").random()
-        else -> listOf("¿Qué haces despierto? 🌙", "Ya es tarde... 😴").random()
+    fun birthday() = listOf("¡Feliz cumpleaños${n()}! 🎂🎉", "¡Hoy es tu día${n()}! 🥳🎁").random()
+
+    fun greeting(): String {
+        if (owner.isBirthday() && Math.random() < 0.5) return birthday()
+        return when (hour()) {
+            in 5..11 -> listOf("¡Buenos días${n()}! ☀️", "¡Arriba${n()}, que hay que trabajar! 💪", "¿Ya tomaste desayuno${n()}? ☕").random()
+            in 12..19 -> listOf("¡Buenas tardes${n()}! 😄", "¡Volviste${n()}! 🙌", "¿Cómo va el día${n()}? 🤔").random()
+            in 20..22 -> listOf("¡Buenas noches${n()}! 🌙", "¿Cansado${n()}? Yo también 🥱").random()
+            else -> listOf("¿Qué haces despierto${n()}? 🌙", "Ya es tarde${n()}... 😴").random()
+        }
     }
 
-    fun charging() = listOf("¡Qué rico, comida! 🔌", "Ñam ñam, energía ⚡", "Gracias por cargarme 😋").random()
+    fun wake(): String = if (owner.isBirthday()) birthday()
+        else listOf("¡Buenos días${n()}! ☀️ ¿Dormiste bien?", "¡A despertar${n()}! Hoy será un gran día 💪").random()
 
-    fun lowBattery() = listOf("Tengo hambre... carga el celular 🪫", "Me estoy quedando sin energía 😵").random()
+    fun bedtime() = listOf("${owner.callName().ifEmpty { "Oye" }}, ya es hora de dormir 😴🌙",
+        "A la cama${n()}, mañana seguimos 🛏️").random()
 
-    fun chatter() = listOf(
-        "¿Jugamos? 🎈", "Estoy aburrido 🥱", "Tócame 👉👈", "Me gusta pasear por aquí 🚶",
-        "¿Me extrañaste? 😊", "Psst... aquí estoy 👀"
-    ).random()
+    fun lunch(): String = if (food().isNotEmpty())
+        listOf("¿Ya almorzaste${n()}? Se me antoja ${food()} 😋", "¡Hora de almorzar${n()}! ¿Hay ${food()}? 🍽️").random()
+        else "¿Ya almorzaste${n()}? 🍽️"
 
-    fun tap() = listOf("¡Jiji! 😆", "¡Cosquillas! 🤭", "¡Otra vez! 🙌", "Te quiero 💚").random()
+    fun dinner(): String = if (food().isNotEmpty())
+        "¿Qué hay de comer${n()}? ¿${food().replaceFirstChar { it.uppercase() }}? 😋"
+        else "¿Qué vamos a cenar${n()}? 🍲"
 
-    fun night() = listOf("Es tarde, a dormir 😴", "Buenas noches... zzz 🌙").random()
+    fun meds(): String = "💊 ¿Tomaste tus medicamentos${n()}?" +
+        (if (owner.medsName.isNotBlank()) " (${owner.medsName.trim()})" else "")
+
+    fun medsDone() = listOf("¡Bien hecho${n()}! 💪", "¡Así me gusta${n()}! 💚").random()
+
+    fun charging() = listOf("¡Qué rico, comida! 🔌", "Ñam ñam, energía ⚡", "Gracias por cargarme${n()} 😋").random()
+
+    fun lowBattery() = listOf("Tengo hambre${n()}... carga el celular 🪫", "Me estoy quedando sin energía 😵").random()
+
+    fun chatter(): String {
+        val base = mutableListOf(
+            "¿Jugamos${n()}? 🎈", "Estoy aburrido 🥱", "Tócame 👉👈", "Me gusta pasear por aquí 🚶",
+            "¿Me extrañaste${n()}? 😊", "Psst${n()}... aquí estoy 👀"
+        )
+        if (food().isNotEmpty()) base += "Tengo antojo de ${food()} 🤤"
+        return base.random()
+    }
+
+    fun tap() = listOf("¡Jiji! 😆", "¡Cosquillas! 🤭", "¡Otra vez! 🙌", "Te quiero${n()} 💚").random()
+
+    fun night() = listOf("Es tarde, a dormir 😴", "Buenas noches${n()}... zzz 🌙").random()
 }

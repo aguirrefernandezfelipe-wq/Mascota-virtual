@@ -3,7 +3,9 @@ package com.mascota.virtual
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Paint
@@ -65,10 +67,8 @@ class CharacterRenderer(var config: CharacterConfig) {
             Pose.IDLE -> sin(time * 3f) * s * 0.012f
         }
 
-        // Sombra (no se mueve con el salto)
-        fill(Color.argb(50, 0, 0, 0))
-        r.set(s * 0.27f, s * 0.91f, s * 0.73f, s * 0.98f)
-        c.drawOval(r, p)
+        // Sombra suave (no se mueve con el salto)
+        softShadow(c, s)
 
         c.save()
         c.translate(0f, -bob)
@@ -82,10 +82,12 @@ class CharacterRenderer(var config: CharacterConfig) {
 
         // Pies
         val step = if (pose == Pose.WALK) sin(time * 12f) * s * 0.03f else 0f
-        fill(if (person) Color.parseColor("#37474F") else bodyDark)
+        val feet = if (person) Color.parseColor("#37474F") else bodyDark
         r.set(s * 0.33f, s * 0.84f + step, s * 0.48f, s * 0.93f + step)
+        shaded(feet, r.centerX(), r.centerY(), s * 0.08f)
         c.drawOval(r, p)
         r.set(s * 0.52f, s * 0.84f - step, s * 0.67f, s * 0.93f - step)
+        shaded(feet, r.centerX(), r.centerY(), s * 0.08f)
         c.drawOval(r, p)
 
         // Brazos
@@ -101,7 +103,7 @@ class CharacterRenderer(var config: CharacterConfig) {
         drawArm(c, s * 0.66f, s * 0.62f, aR, s, armColor, body)
 
         // Cuerpo
-        fill(if (person) outfit else body)
+        shaded(if (person) outfit else body, s * 0.5f, s * 0.72f, s * 0.2f)
         r.set(s * 0.32f, s * 0.57f, s * 0.68f, s * 0.89f)
         c.drawRoundRect(r, s * 0.11f, s * 0.11f, p)
         if (!person) {
@@ -152,9 +154,15 @@ class CharacterRenderer(var config: CharacterConfig) {
             }
         }
 
-        // Cabeza
-        fill(body)
+        // Cabeza (con volumen)
+        shaded(body, cx, hy, hr)
         c.drawCircle(cx, hy, hr, p)
+        // Nariz (persona)
+        if (person) {
+            fill(shade(body, 0.86f))
+            r.set(cx - hr * 0.07f + look, hy + hr * 0.24f, cx + hr * 0.07f + look, hy + hr * 0.33f)
+            c.drawOval(r, p)
+        }
 
         // Orejas de perro (caídas, adelante)
         if (cfg.species == CharacterConfig.PERRO) {
@@ -168,8 +176,8 @@ class CharacterRenderer(var config: CharacterConfig) {
 
         // Hocico (animales)
         if (!person) {
-            fill(tint(body, 0.5f))
             r.set(cx - hr * 0.38f + look, hy + hr * 0.12f, cx + hr * 0.38f + look, hy + hr * 0.62f)
+            shaded(tint(body, 0.5f), r.centerX(), r.centerY(), hr * 0.4f)
             c.drawOval(r, p)
             fill(if (cfg.species == CharacterConfig.GATO || cfg.species == CharacterConfig.CONEJO) pink else ink)
             r.set(cx - hr * 0.1f + look, hy + hr * 0.17f, cx + hr * 0.1f + look, hy + hr * 0.31f)
@@ -179,50 +187,30 @@ class CharacterRenderer(var config: CharacterConfig) {
         // Pelo (adelante)
         if (person && cfg.hairStyle != 4) drawHair(c, cx, hy, hr, cfg.hairStyle, cfg.hairColorValue())
 
-        // Ojos
-        val ey = if (person) hy + hr * 0.05f else hy - hr * 0.08f
-        val exL = cx - hr * 0.4f + look
-        val exR = cx + hr * 0.4f + look
-        val closed = pose == Pose.SLEEP || blinking
-        val happyEyes = pose == Pose.HAPPY || cfg.eyes == 2
+        // Ojos grandes y brillantes (estilo animación 3D)
+        val ey = if (person) hy + hr * 0.02f else hy - hr * 0.1f
+        val exL = cx - hr * 0.38f + look
+        val exR = cx + hr * 0.38f + look
+        val brow = if (person) cfg.hairColorValue() else shade(body, 0.55f)
         for (ex in floatArrayOf(exL, exR)) {
-            when {
-                closed -> { stroke(ink, hr * 0.06f); c.drawLine(ex - hr * 0.12f, ey, ex + hr * 0.12f, ey, p) }
-                happyEyes -> {
-                    stroke(ink, hr * 0.06f)
-                    path.reset()
-                    path.moveTo(ex - hr * 0.13f, ey + hr * 0.05f)
-                    path.lineTo(ex, ey - hr * 0.08f)
-                    path.lineTo(ex + hr * 0.13f, ey + hr * 0.05f)
-                    c.drawPath(path, p)
-                }
-                cfg.eyes == 3 -> {
-                    fill(ink)
-                    r.set(ex - hr * 0.12f, ey - hr * 0.06f, ex + hr * 0.12f, ey + hr * 0.08f)
-                    c.drawOval(r, p)
-                }
-                else -> {
-                    val er = if (cfg.eyes == 1) hr * 0.17f else hr * 0.12f
-                    fill(ink)
-                    c.drawCircle(ex, ey, er, p)
-                    fill(Color.WHITE)
-                    c.drawCircle(ex + er * 0.3f, ey - er * 0.35f, er * 0.35f, p)
-                }
-            }
+            drawEye(c, ex, ey, hr, pose, blinking, cfg.eyes, cfg.eyeColorValue(), look, body, brow, ex < cx)
         }
 
         // Mejillas
-        fill(Color.argb(100, 255, 120, 140))
-        c.drawCircle(exL - hr * 0.12f, ey + hr * 0.3f, hr * 0.12f, p)
-        c.drawCircle(exR + hr * 0.12f, ey + hr * 0.3f, hr * 0.12f, p)
+        fill(Color.argb(90, 255, 120, 140))
+        c.drawCircle(exL - hr * 0.1f, ey + hr * 0.36f, hr * 0.12f, p)
+        c.drawCircle(exR + hr * 0.1f, ey + hr * 0.36f, hr * 0.12f, p)
 
         // Boca
-        val my = hy + hr * 0.45f
+        val my = hy + hr * 0.5f
         when (pose) {
             Pose.HAPPY, Pose.DRAG -> {
-                fill(ink)
-                r.set(cx - hr * 0.16f + look, my - hr * 0.06f, cx + hr * 0.16f + look, my + hr * 0.2f)
+                fill(Color.parseColor("#4A1F2A"))
+                r.set(cx - hr * 0.17f + look, my - hr * 0.06f, cx + hr * 0.17f + look, my + hr * 0.24f)
                 c.drawArc(r, 0f, 180f, true, p)
+                fill(Color.parseColor("#FF7A93")) // lengua
+                r.set(cx - hr * 0.09f + look, my + hr * 0.06f, cx + hr * 0.09f + look, my + hr * 0.2f)
+                c.drawOval(r, p)
             }
             Pose.SLEEP -> {
                 fill(ink)
@@ -364,16 +352,20 @@ class CharacterRenderer(var config: CharacterConfig) {
     private fun drawArm(c: Canvas, px: Float, py: Float, angle: Float, s: Float, color: Int, hand: Int) {
         c.save()
         c.rotate(angle, px, py)
-        fill(color)
+        shaded(color, px, py + s * 0.08f, s * 0.1f)
         r.set(px - s * 0.045f, py - s * 0.02f, px + s * 0.045f, py + s * 0.17f)
         c.drawRoundRect(r, s * 0.045f, s * 0.045f, p)
-        fill(hand)
+        shaded(hand, px, py + s * 0.17f, s * 0.05f)
         c.drawCircle(px, py + s * 0.17f, s * 0.045f, p)
         c.restore()
     }
 
     private fun drawHair(c: Canvas, cx: Float, hy: Float, hr: Float, style: Int, color: Int) {
         fill(color)
+        p.shader = LinearGradient(
+            cx - hr, hy - hr * 1.3f, cx + hr * 0.5f, hy,
+            tint(color, 0.3f), shade(color, 0.78f), Shader.TileMode.CLAMP
+        )
         // Casquete superior + chasquilla
         r.set(cx - hr * 1.06f, hy - hr * 1.1f, cx + hr * 1.06f, hy + hr * 0.1f)
         c.drawArc(r, 180f, 180f, true, p)
@@ -399,14 +391,14 @@ class CharacterRenderer(var config: CharacterConfig) {
         when (type) {
             1 -> { // Lentes
                 stroke(ink, hr * 0.05f)
-                c.drawCircle(exL, ey, hr * 0.22f, p)
-                c.drawCircle(exR, ey, hr * 0.22f, p)
-                c.drawLine(exL + hr * 0.22f, ey, exR - hr * 0.22f, ey, p)
+                c.drawCircle(exL, ey, hr * 0.33f, p)
+                c.drawCircle(exR, ey, hr * 0.33f, p)
+                c.drawLine(exL + hr * 0.33f, ey, exR - hr * 0.33f, ey, p)
             }
             2 -> { // Lentes de sol
                 fill(ink)
                 for (ex in floatArrayOf(exL, exR)) {
-                    r.set(ex - hr * 0.25f, ey - hr * 0.16f, ex + hr * 0.25f, ey + hr * 0.16f)
+                    r.set(ex - hr * 0.34f, ey - hr * 0.24f, ex + hr * 0.34f, ey + hr * 0.24f)
                     c.drawRoundRect(r, hr * 0.08f, hr * 0.08f, p)
                 }
                 stroke(ink, hr * 0.05f)
@@ -453,11 +445,103 @@ class CharacterRenderer(var config: CharacterConfig) {
     // ---------- utilidades ----------
 
     private fun fill(color: Int) {
+        p.shader = null
         p.style = Paint.Style.FILL
         p.color = color
     }
 
+    /** Relleno con volumen: luz arriba a la izquierda, sombra abajo a la derecha. */
+    private fun shaded(color: Int, cx: Float, cy: Float, radius: Float) {
+        p.style = Paint.Style.FILL
+        p.color = color
+        p.shader = RadialGradient(
+            cx - radius * 0.35f, cy - radius * 0.45f, radius * 1.6f,
+            intArrayOf(tint(color, 0.32f), color, shade(color, 0.7f)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
+    }
+
+    private fun softShadow(c: Canvas, s: Float) {
+        p.style = Paint.Style.FILL
+        p.shader = RadialGradient(
+            s / 2f, s * 0.945f, s * 0.24f,
+            Color.argb(80, 0, 0, 0), Color.argb(0, 0, 0, 0), Shader.TileMode.CLAMP
+        )
+        r.set(s * 0.24f, s * 0.9f, s * 0.76f, s * 0.99f)
+        c.drawOval(r, p)
+        p.shader = null
+    }
+
+    /** Ojo grande: esclerótica, iris con degradado, pupila, 2 brillos, pestañas y ceja. */
+    private fun drawEye(
+        c: Canvas, ex: Float, ey: Float, hr: Float, pose: Pose, blinking: Boolean,
+        style: Int, iris: Int, look: Float, skin: Int, brow: Int, left: Boolean
+    ) {
+        val sw = hr * 0.25f * (if (style == 1) 1.15f else 1f)
+        val sh = sw * 1.22f
+        when {
+            pose == Pose.SLEEP || blinking -> {
+                stroke(ink, hr * 0.05f)
+                r.set(ex - sw, ey - sh * 0.3f, ex + sw, ey + sh * 0.5f)
+                c.drawArc(r, 20f, 140f, false, p)
+            }
+            pose == Pose.HAPPY || style == 2 -> {
+                stroke(ink, hr * 0.055f)
+                r.set(ex - sw * 0.9f, ey - sh * 0.35f, ex + sw * 0.9f, ey + sh * 0.65f)
+                c.drawArc(r, 200f, 140f, false, p)
+            }
+            else -> {
+                r.set(ex - sw, ey - sh, ex + sw, ey + sh)
+                fill(Color.WHITE)
+                c.drawOval(r, p)
+                c.save()
+                path.reset()
+                path.addOval(r, Path.Direction.CW)
+                c.clipPath(path)
+                val ix = ex + look * 0.9f
+                val iy = ey + sh * 0.12f
+                val ir = sw * 0.74f
+                p.style = Paint.Style.FILL
+                p.shader = RadialGradient(
+                    ix, iy + ir * 0.45f, ir * 1.05f,
+                    intArrayOf(tint(iris, 0.45f), iris, shade(iris, 0.55f)),
+                    floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                )
+                c.drawCircle(ix, iy, ir, p)
+                fill(Color.parseColor("#111118"))
+                c.drawCircle(ix, iy, ir * 0.48f, p)
+                fill(Color.WHITE)
+                c.drawCircle(ix + ir * 0.36f, iy - ir * 0.4f, ir * 0.3f, p)
+                c.drawCircle(ix - ir * 0.32f, iy + ir * 0.36f, ir * 0.13f, p)
+                if (style == 3) { // párpados a media asta = serio
+                    fill(skin)
+                    c.drawRect(ex - sw, ey - sh, ex + sw, ey - sh * 0.15f, p)
+                }
+                c.restore()
+                // Línea de pestañas
+                stroke(ink, hr * 0.04f)
+                r.set(ex - sw, ey - sh, ex + sw, ey + sh)
+                c.drawArc(r, if (style == 3) 185f else 200f, if (style == 3) 170f else 140f, false, p)
+            }
+        }
+        // Ceja expresiva
+        val lift = when (pose) {
+            Pose.HAPPY -> hr * 0.07f
+            Pose.DRAG -> hr * 0.1f
+            Pose.SLEEP -> -hr * 0.02f
+            else -> 0f
+        }
+        val by = ey - sh - hr * 0.1f - lift
+        val inner = if (left) 1f else -1f
+        stroke(brow, hr * 0.065f)
+        path.reset()
+        path.moveTo(ex - inner * sw * 0.85f, by + hr * 0.03f)
+        path.quadTo(ex, by - hr * 0.05f, ex + inner * sw * 0.85f, by + (if (style == 3) hr * 0.06f else hr * 0.01f))
+        c.drawPath(path, p)
+    }
+
     private fun stroke(color: Int, width: Float) {
+        p.shader = null
         p.style = Paint.Style.STROKE
         p.strokeWidth = width
         p.strokeCap = Paint.Cap.ROUND

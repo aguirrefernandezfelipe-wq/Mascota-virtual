@@ -73,6 +73,31 @@ class PetService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        LifeLines.owner = OwnerProfile.load(this)
+    }
+
+    /** Vuelve a leer el perfil del dueño (cuando lo editas). */
+    fun reloadOwner() {
+        LifeLines.owner = OwnerProfile.load(this)
+    }
+
+    /** Eventos de la rutina diaria. */
+    fun routine(kind: Int) {
+        handler.post {
+            val p = pet ?: return@post
+            when (kind) {
+                Routine.WAKE -> p.react(LifeLines.wake(), duration = 6f)
+                Routine.SLEEP -> { p.react(LifeLines.bedtime(), duration = 6f); p.goToSleepSoon() }
+                Routine.LUNCH -> p.react(LifeLines.lunch(), duration = 6f)
+                Routine.DINNER -> p.react(LifeLines.dinner(), duration = 6f)
+                Routine.MED -> p.ask(LifeLines.meds(), "Sí ✅", "Más tarde",
+                    onYes = { p.say(LifeLines.medsDone()) },
+                    onNo = {
+                        p.say("Te pregunto en 15 minutos ⏰")
+                        Routine.snoozeMeds(this, 15)
+                    })
+            }
+        }
     }
 
     /** Llamado cuando suena un recordatorio: la mascota entra y lo dice. */

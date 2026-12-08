@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Canvas
 import android.graphics.Color
@@ -128,6 +129,14 @@ class PetView(
             bubbleTime -= dt
             updateBubble()
         }
+        askView?.let { v ->
+            askTime -= dt
+            if (askTime <= 0f) dismissAsk() else askLp?.let { placeAbove(v, it) }
+        }
+        if (sleepSoon && state == State.IDLE && bubble == null) {
+            sleepSoon = false
+            setState(State.SLEEP)
+        }
         invalidate()
     }
 
@@ -149,8 +158,97 @@ class PetView(
     private var bubbleLp: WindowManager.LayoutParams? = null
     private var bubbleTime = 0f
 
-    /** Entra caminando desde un borde de la pantalla y dice algo. */
-    fun react(message: String, duration: Float = 3.5f) {
+    private var sleepSoon = false
+
+    /** Después del aviso de "a dormir", se duerme en unos segundos. */
+    fun goToSleepSoon() {
+        sleepSoon = true
+    }
+
+    // ---------- Preguntas con botones (ej: medicamentos) ----------
+
+    private var askView: LinearLayout? = null
+    private var askLp: WindowManager.LayoutParams? = null
+    private var askTime = 0f
+
+    fun ask(question: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) {
+        dismissAsk()
+        enterFromEdge()
+        val d = resources.displayMetrics.density
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((14 * d).toInt(), (12 * d).toInt(), (14 * d).toInt(), (12 * d).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 18 * d
+                setStroke((1.5f * d).toInt(), Color.parseColor("#DDE3EA"))
+            }
+            elevation = 6 * d
+        }
+        box.addView(TextView(context).apply {
+            text = question
+            textSize = 15f
+            setTextColor(Color.parseColor("#22313F"))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.6f).toInt()
+        })
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (10 * d).toInt(), 0, 0)
+        }
+        fun btn(label: String, filled: Boolean, action: () -> Unit) = TextView(context).apply {
+            text = label
+            textSize = 14f
+            setTextColor(if (filled) Color.WHITE else Color.parseColor("#22313F"))
+            setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+            background = if (filled) GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#7C5CFF"), Color.parseColor("#FF5CA8"))
+            ).apply { cornerRadius = 16 * d } else GradientDrawable().apply {
+                setColor(Color.parseColor("#EEF1F5")); cornerRadius = 16 * d
+            }
+            setOnClickListener {
+                dismissAsk()
+                idleSinceTouch = 0f
+                action()
+            }
+        }
+        row.addView(btn(yes, true, onYes))
+        row.addView(View(context), LinearLayout.LayoutParams((8 * d).toInt(), 1))
+        row.addView(btn(no, false, onNo))
+        box.addView(row)
+
+        val alp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        runCatching { wm.addView(box, alp) }
+        askView = box
+        askLp = alp
+        askTime = 90f
+        placeAbove(box, alp)
+    }
+
+    private fun dismissAsk() {
+        askView?.let { runCatching { wm.removeView(it) } }
+        askView = null
+        askLp = null
+    }
+
+    private fun placeAbove(v: View, vlp: WindowManager.LayoutParams) {
+        val dm = resources.displayMetrics
+        val bw = v.width.takeIf { it > 0 } ?: (sizePx * 1.8f).toInt()
+        val bh = v.height.takeIf { it > 0 } ?: (sizePx * 0.7f).toInt()
+        vlp.x = (lp.x + sizePx / 2 - bw / 2).coerceIn(0, maxOf(0, dm.widthPixels - bw))
+        vlp.y = if (lp.y - bh > 0) lp.y - bh else lp.y + sizePx
+        runCatching { wm.updateViewLayout(v, vlp) }
+    }
+
+    /** Entra caminando desde un borde de la pantalla. */
+    private fun enterFromEdge() {
         val dm = resources.displayMetrics
         val maxX = (dm.widthPixels - sizePx).toFloat()
         val fromLeft = Random.nextBoolean()
@@ -161,6 +259,11 @@ class PetView(
         facing = if (fromLeft) 1f else -1f
         idleSinceTouch = 0f
         setState(State.WALK)
+    }
+
+    /** Entra caminando desde un borde de la pantalla y dice algo. */
+    fun react(message: String, duration: Float = 3.5f) {
+        enterFromEdge()
         showBubble(message, duration)
     }
 
@@ -222,6 +325,7 @@ class PetView(
     }
 
     fun release() {
+        dismissAsk()
         bubble?.let { runCatching { wm.removeView(it) } }
         bubble = null
     }
